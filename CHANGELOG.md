@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2 — Protocol Alignment, HiChain Filtering & Diagnostics
+- Fixed `SecurityNegotiation` parsing so multi-byte `RESULT_SUCCESS` (`100000`) in tag `0x7F` no longer overwrites single-byte `authType`.
+- Tightened HiChain reply filtering to match proof keys (`isoSalt`, `returnCodeMac`, `encAuthToken`, and completion markers) and only wipe saved keys on actual rejection (`groupErrorMsg` / proof mismatch), not transient timeouts.
+- Added `0x5A` protocol-level slicing capped by the active BLE MTU (`min(mtu - 3, 512) - 8`) while leaving RFCOMM Classic unchanged.
+- Added 1× `LinkParams` timeout retry (`8s` then `10s`), stale `BluetoothGattCallback` guards, `IllegalArgumentException` handling on `writeCharacteristic`, `authVersion == 4` key mapping, and `abs()` timezone minute calculation.
+- Added redacted hex/ASCII/resync diagnostic logging when non-`0x5A` bytes are skipped.
+
 ## 1.0.1 — Band 9/11 Pairing Hardening, 512B BLE Cap & Auto-Update
 - Capped BLE GATT write chunks at `min(mtu - 3, 512)` bytes to match Android 14+ `GATT_MAX_ATTR_LEN` limits.
 - Added `PendingRequest` predicate filtering in `HuaweiWatchClient` to ignore intermediate/stale HiChain packets (Band 9 / Band 11) and clearer recovery steps on rejected pairing keys.

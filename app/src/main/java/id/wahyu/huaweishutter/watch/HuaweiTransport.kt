@@ -28,6 +28,7 @@ import java.util.UUID
  */
 interface HuaweiTransport {
     val name: String
+    val negotiatedMtu: Int get() = 517
     var onData: ((ByteArray) -> Unit)?
     var onDisconnected: ((String) -> Unit)?
 
@@ -160,7 +161,8 @@ class BleTransport(
     private var gatt: BluetoothGatt? = null
     private var writeChar: BluetoothGattCharacteristic? = null
     @Volatile private var closed = false
-    @Volatile private var negotiatedMtu = 23
+    @Volatile override var negotiatedMtu: Int = 23
+        private set
     private val writeMutex = Mutex()
 
     private var connectDeferred: CompletableDeferred<Unit>? = null
@@ -169,6 +171,12 @@ class BleTransport(
 
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+            if (g !== this@BleTransport.gatt) {
+                if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    runCatching { g.close() }
+                }
+                return
+            }
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
                     // Pola HuaFace: minta MTU 517 SEBELUM discoverServices.
@@ -206,6 +214,7 @@ class BleTransport(
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            if (g !== this@BleTransport.gatt) return
             val huaweiService = g.getService(HuaweiUuids.BLE_SERVICE)
             val service = huaweiService ?: g.getService(HuaweiUuids.HONOR_SERVICE)
             val isHonor = service != null && huaweiService == null
@@ -250,6 +259,7 @@ class BleTransport(
             descriptor: BluetoothGattDescriptor,
             status: Int
         ) {
+            if (g !== this@BleTransport.gatt) return
             if (status == BluetoothGatt.GATT_SUCCESS) {
                 finishConnect(g)
             } else {
@@ -264,8 +274,11 @@ class BleTransport(
         }
 
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+            if (g !== this@BleTransport.gatt) return
             if (status == BluetoothGatt.GATT_SUCCESS && mtu >= 23) {
                 negotiatedMtu = mtu
+            } else {
+                negotiatedMtu = 23
             }
             mtuDeferred?.complete(Unit)
             // MTU sudah dinegosiasikan; baru discover service (pola HuaFace).
@@ -283,6 +296,7 @@ class BleTransport(
             characteristic: BluetoothGattCharacteristic,
             status: Int
         ) {
+            if (g !== this@BleTransport.gatt) return
             val d = writeDeferred
             if (status == BluetoothGatt.GATT_SUCCESS) d?.complete(Unit)
             else d?.completeExceptionally(IOException("Tulis BLE gagal (status $status)"))
@@ -293,6 +307,7 @@ class BleTransport(
             g: BluetoothGatt,
             characteristic: BluetoothGattCharacteristic
         ) {
+            if (g !== this@BleTransport.gatt) return
             @Suppress("DEPRECATION")
             characteristic.value?.let { onData?.invoke(it.copyOf()) }
         }
@@ -302,6 +317,7 @@ class BleTransport(
             characteristic: BluetoothGattCharacteristic,
             value: ByteArray
         ) {
+            if (g !== this@BleTransport.gatt) return
             onData?.invoke(value.copyOf())
         }
     }
@@ -342,16 +358,23 @@ class BleTransport(
                 val chunk = if (offset == 0 && end == data.size) data else data.copyOfRange(offset, end)
                 val deferred = CompletableDeferred<Unit>()
                 writeDeferred = deferred
-                val started = if (Build.VERSION.SDK_INT >= 33) {
-                    g.writeCharacteristic(
-                        ch, chunk, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-                    ) == BluetoothStatusCodes.SUCCESS
-                } else {
-                    @Suppress("DEPRECATION")
-                    ch.value = chunk
-                    ch.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-                    @Suppress("DEPRECATION")
-                    g.writeCharacteristic(ch)
+                val started = try {
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        g.writeCharacteristic(
+                            ch, chunk, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                        ) == BluetoothStatusCodes.SUCCESS
+                    } else {
+                        @Suppress("DEPRECATION")
+                        ch.value = chunk
+                        ch.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                        @Suppress("DEPRECATION")
+                        g.writeCharacteristic(ch)
+                    }
+                } catch (e: IllegalArgumentException) {
+                    throw IOException(
+                        "Frame BLE ditolak stack Android (${chunk.size}B, MTU=$negotiatedMtu): ${e.message}",
+                        e
+                    )
                 }
                 if (!started) throw IOException("writeCharacteristic ditolak Android")
                 withTimeoutOrNull(10_000) { deferred.await() }

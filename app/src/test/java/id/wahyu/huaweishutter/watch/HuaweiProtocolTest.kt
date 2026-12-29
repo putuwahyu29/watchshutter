@@ -140,4 +140,74 @@ class HuaweiProtocolTest {
         val receiver = HuaweiSession() // secretKey == null
         HuaweiPacketParser(receiver).feed(frame)
     }
+
+    @Test
+    fun securityNegotiationIgnoresMultiByteResultCodeInTag7F() {
+        val tlv = Tlv()
+            .put(0x01, 4)
+            .put(0x02, 1)
+            .putInt(0x7F, 100_000) // 00 01 86 A0: success code, NOT authType=0
+        assertEquals(5, HuaweiWatchClient.parseSecurityNegotiationAuthType(tlv))
+
+        val singleByte = Tlv().put(0x01, 4).put(0x02, 1).put(0x7F, 6)
+        assertEquals(6, HuaweiWatchClient.parseSecurityNegotiationAuthType(singleByte))
+    }
+
+    @Test
+    fun hiChainAcceptsPacketFiltersByProofKey() {
+        val step1 = Tlv().putString(0x01, """{"payload":{"isoSalt":"AA"}}""")
+        val step2 = Tlv().putString(0x01, """{"payload":{"returnCodeMac":"BB"}}""")
+        val intermediate = Tlv().put(0x04, 0).putString(0x01, """{"payload":{"foo":"bar"}}""")
+        val finishedNonJson = Tlv().put(0x04, 1).put(0x01, ByteArray(17) { 1 })
+        val groupError = Tlv().putString(0x01, """{"groupErrorMsg":32896}""")
+
+        assertTrue(HuaweiWatchClient.hiChainAcceptsPacket(step1, expectedStep = 1))
+        assertTrue(!HuaweiWatchClient.hiChainAcceptsPacket(step2, expectedStep = 1))
+        assertTrue(!HuaweiWatchClient.hiChainAcceptsPacket(intermediate, expectedStep = 1))
+        assertTrue(!HuaweiWatchClient.hiChainAcceptsPacket(finishedNonJson, expectedStep = 1))
+        assertTrue(HuaweiWatchClient.hiChainAcceptsPacket(finishedNonJson, expectedStep = null))
+        assertTrue(HuaweiWatchClient.hiChainAcceptsPacket(groupError, expectedStep = 1))
+    }
+
+    @Test
+    fun packetsBuildRespectsMaxSliceSize() {
+        val session = HuaweiSession().apply {
+            sliceSize = 1022
+            maxSliceSize = 504
+        }
+        val payload = ByteArray(680) { (it % 251).toByte() }
+        val frames = HuaweiPackets.build(
+            session, 0x01, 0x28, Tlv().put(0x01, payload), encrypted = false, sliced = true
+        )
+        assertTrue(frames.size >= 2)
+        assertTrue(frames.all { it.size <= 504 })
+    }
+
+    @Test
+    fun badMagicCallbackReportsDiagnosticsAndResyncs() {
+        val session = HuaweiSession()
+        var loggedActual = -1
+        var loggedDetail = ""
+        val parser = HuaweiPacketParser(session).apply {
+            onBadMagic = { actual, detail ->
+                loggedActual = actual
+                loggedDetail = detail
+            }
+        }
+        val valid = HuaweiPackets.build(
+            session, 0x01, 0x29, Tlv().put(0x01, 2), encrypted = false
+        )[0]
+        val junk = "8{\"x\":1}".toByteArray(Charsets.US_ASCII)
+        val packets = parser.feed(junk + valid)
+        assertEquals(0x38, loggedActual)
+        assertTrue(loggedDetail.contains("hex=38"))
+        assertTrue(loggedDetail.contains("resync=0x5A@${junk.size}"))
+        assertEquals(1, packets.size)
+        assertEquals(0x29, packets[0].commandId)
+    }
+
+    @Test
+    fun digestSecretMapsAuthVersion4ToV1() {
+        assertArrayEquals(HuaweiCrypto.digestSecret(1), HuaweiCrypto.digestSecret(4))
+    }
 }

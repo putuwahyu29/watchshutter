@@ -258,6 +258,9 @@ class HuaweiWatchClient(
             }
             else -> BleTransport(context, findBleAdvertiser(dev))
         }
+        parser.onBadMagic = { actual, detail ->
+            log("Packet error: Bad magic byte: 0x${actual.toString(16).uppercase()} (expected 0x5A) [$detail]")
+        }
         t.onData = { chunk ->
             val packets = runCatching { parser.feed(chunk) }.getOrElse {
                 log("Paket masuk tidak valid: ${it.message}")
@@ -276,6 +279,12 @@ class HuaweiWatchClient(
         }
         transport = t
         t.connect()
+        session.maxSliceSize = if (kind == WatchTransport.CLASSIC) {
+            Int.MAX_VALUE
+        } else {
+            val maxAttr = minOf(maxOf(20, t.negotiatedMtu - 3), 512)
+            (maxAttr - 8).coerceAtLeast(20)
+        }
     }
 
     /**
@@ -454,7 +463,14 @@ class HuaweiWatchClient(
 
     private suspend fun requestLinkParams(): LinkParamsInfo {
         val tlv = Tlv().put(0x01).put(0x02).put(0x03).put(0x04)
-        val resp = request(0x01, 0x01, tlv, encrypted = false, sliced = false)
+        val resp = try {
+            request(0x01, 0x01, tlv, encrypted = false, sliced = false, timeoutMs = 8_000)
+        } catch (e: IOException) {
+            if (e.message?.startsWith("Timeout") != true) throw e
+            log("LinkParams belum dibalas dalam 8 detik — mencoba sekali lagi...")
+            delay(600)
+            request(0x01, 0x01, tlv, encrypted = false, sliced = false, timeoutMs = 10_000)
+        }
         session.protocolVersion = resp.tlv.byte(0x01) ?: 0
         session.sliceSize = resp.tlv.short(0x02) ?: 0xF4
         session.mtu = resp.tlv.short(0x03) ?: 0x14
@@ -525,18 +541,7 @@ class HuaweiWatchClient(
         }
         if (session.encryptMethod == 1) tlv.put(0x0D, 1)
         val resp = request(0x01, 0x33, tlv, encrypted = false)
-        var authType = -1
-        var pw = -1
-        resp.tlv.byte(0x01)?.let {
-            if (it == 1) authType = 0x186A0
-            if (it == 4) pw = 4
-        }
-        resp.tlv.byte(0x02)?.let {
-            authType = it
-            if (pw != -1) authType = authType xor pw
-        }
-        resp.tlv.byte(0x7F)?.let { authType = it }
-        return authType
+        return parseSecurityNegotiationAuthType(resp.tlv)
     }
 
     private suspend fun requestPinCode(): ByteArray {
@@ -652,6 +657,8 @@ class HuaweiWatchClient(
 
     // --------------------------------------------------------------- HiChain
 
+    private class HiChainRejectedKeyException(message: String) : IOException(message)
+
     private suspend fun authenticateHiChain(dev: BluetoothDevice) {
         val stored = prefs.secretKey(dev.address)
         if (stored == null) {
@@ -664,10 +671,10 @@ class HuaweiWatchClient(
         }
         try {
             hiChainOperation(dev, operationCode = 2)
-        } catch (e: Exception) {
-            // Pola HuaFace: kunci tersimpan yang ditolak jam dihapus otomatis
-            // agar tidak gagal berulang; pengguna cukup connect ulang dan
-            // konfirmasi pairing baru di jam.
+        } catch (e: HiChainRejectedKeyException) {
+            // Hanya hapus kunci tersimpan bila jam benar-benar menolak kunci
+            // (mis. groupErrorMsg / token / returnCodeMac tidak cocok),
+            // bukan saat timeout/putus sementara.
             prefs.forgetSecretKey(dev.address)
             throw IOException(
                 "Kunci pairing lama ditolak jam/band dan sudah dihapus otomatis " +
@@ -724,11 +731,11 @@ class HuaweiWatchClient(
             psk, randPeer + randSelf + authIdSelf + authIdPeer
         )
         if (!tokenCheck.contentEquals(peerToken)) {
-            throw IOException(
-                "Token HiChain langkah 1 tidak cocok — jam mungkin terikat " +
-                    "akun lain. Periksa account ID / putuskan Huawei Health, " +
-                    "atau reset pairing."
-            )
+            val msg = "Token HiChain langkah 1 tidak cocok — jam mungkin terikat " +
+                "akun lain. Periksa account ID / putuskan Huawei Health, " +
+                "atau reset pairing."
+            if (operationCode == 2) throw HiChainRejectedKeyException(msg)
+            throw IOException(msg)
         }
         log("HiChain op=$operationCode langkah 1 OK")
 
@@ -747,7 +754,9 @@ class HuaweiWatchClient(
         val returnCodeMac = p2.getString("returnCodeMac").hexToBytes()
         val returnCheck = HuaweiCrypto.hmacSha256(psk, byteArrayOf(0, 0, 0, 0))
         if (!returnCheck.contentEquals(returnCodeMac)) {
-            throw IOException("returnCodeMac HiChain langkah 2 tidak cocok")
+            val msg = "returnCodeMac HiChain langkah 2 tidak cocok"
+            if (operationCode == 2) throw HiChainRejectedKeyException(msg)
+            throw IOException(msg)
         }
         log("HiChain op=$operationCode langkah 2 OK")
 
@@ -853,41 +862,35 @@ class HuaweiWatchClient(
             .putString(0x01, value.toString())
             .put(0x02, operationCode)
             .put(0x03, i64beBytes(requestId))
-        val expectedMsg = if (operationCode == 2) messageId or 0x10 else messageId
-        val expectJsonStep = !(operationCode == 1 && messageId == 4) && !(operationCode == 2 && messageId == 3)
+        val expectProofStep = when {
+            !(operationCode == 1 && messageId == 4) && !(operationCode == 2 && messageId == 3) -> messageId
+            else -> null
+        }
         return request(
             0x01, 0x28, tlv,
             encrypted = false,
             timeoutMs = timeoutMs,
-            accept = { pkt ->
-                if (!expectJsonStep) {
-                    true
-                } else {
-                    val raw = pkt.tlv.string(0x01)
-                    if (raw.isNullOrBlank()) {
-                        false
-                    } else {
-                        runCatching {
-                            val obj = JSONObject(raw)
-                            val err = obj.optJSONObject("payload")?.optInt("errorCode", 0) ?: 0
-                            if (err != 0) true
-                            else {
-                                val msg = obj.optInt("message", expectedMsg)
-                                msg == expectedMsg || obj.has("payload")
-                            }
-                        }.getOrDefault(false)
-                    }
-                }
-            }
+            accept = { pkt -> hiChainAcceptsPacket(pkt.tlv, expectProofStep) }
         )
     }
 
     private fun hiChainPayload(resp: HuaweiPacket): JSONObject {
         val raw = resp.tlv.string(0x01)
             ?: throw IOException("Balasan HiChain tanpa JSON tag 0x01")
-        val payload = JSONObject(raw).getJSONObject("payload")
-        val errorCode = payload.optInt("errorCode", 0)
-        if (errorCode != 0) throw IOException("HiChain errorCode=$errorCode")
+        val obj = JSONObject(raw)
+        val payload = obj.optJSONObject("payload") ?: obj
+        for (source in listOf(obj, payload)) {
+            if (source.has("groupErrorMsg")) {
+                val groupCode = source.opt("groupErrorMsg")?.toString().orEmpty()
+                if (groupCode.isNotEmpty() && groupCode != "0") {
+                    throw HiChainRejectedKeyException("HiChain groupErrorMsg=$groupCode")
+                }
+            }
+            val errCode = source.opt("errorCode")?.toString().orEmpty()
+            if (errCode.isNotEmpty() && errCode != "0") {
+                throw IOException("HiChain errorCode=$errCode")
+            }
+        }
         return payload
     }
 
@@ -981,7 +984,7 @@ class HuaweiWatchClient(
         val now = Calendar.getInstance()
         val zoneOffsetSec = (now.get(Calendar.ZONE_OFFSET) + now.get(Calendar.DST_OFFSET)) / 1000
         val hourByte = if (zoneOffsetSec < 0) -zoneOffsetSec / 3600 + 128 else zoneOffsetSec / 3600
-        val minuteByte = zoneOffsetSec / 60 % 60
+        val minuteByte = kotlin.math.abs(zoneOffsetSec) / 60 % 60
         val epoch = (now.timeInMillis / 1000).toInt()
         // tag02 = short big-endian dari dua byte offset di atas
         return Tlv()
@@ -1108,6 +1111,71 @@ class HuaweiWatchClient(
     companion object {
         private const val GROUP_ID =
             "7B0BC0CBCE474F6C238D9661C63400B797B166EA7849B3A370FC73A9A236E989"
+
+        private val HICHAIN_PROOF_KEYS = listOf("isoSalt", "returnCodeMac", "encAuthToken")
+
+        /**
+         * Hanya tag 0x7F satu byte yang boleh menimpa authType;
+         * result code multi-byte seperti 100000 (00 01 86 A0) bukan authType.
+         */
+        internal fun parseSecurityNegotiationAuthType(tlv: Tlv): Int {
+            var authType = -1
+            var pw = -1
+            tlv.byte(0x01)?.let {
+                if (it == 1) authType = 0x186A0
+                if (it == 4) pw = 4
+            }
+            tlv.byte(0x02)?.let {
+                authType = it
+                if (pw != -1) authType = authType xor pw
+            }
+            val resultTag = tlv.bytes(0x7F)
+            if (resultTag != null && resultTag.size == 1) {
+                authType = resultTag[0].toInt() and 0xFF
+            }
+            return authType
+        }
+
+        /**
+         * Filter balasan HiChain berdasarkan proof key (isoSalt=1,
+         * returnCodeMac=2, encAuthToken=3), selaras dengan HuaFace.
+         * Error eksplisit (groupErrorMsg / errorCode / 0x7F gagal)
+         * selalu langsung diteruskan.
+         */
+        internal fun hiChainAcceptsPacket(tlv: Tlv, expectedStep: Int?): Boolean {
+            val code = tlv.asInt(0x7F)
+            if (code != null && code != 0 && code != 100000) return true
+            val typeTag = tlv.byte(0x04)
+            val raw = tlv.bytes(0x01)
+            if (raw == null || raw.isEmpty()) {
+                return expectedStep == null && typeTag != null && typeTag != 0
+            }
+            val text = String(raw, Charsets.UTF_8).trim { it <= ' ' || it == '\u0000' }
+            val obj = runCatching { JSONObject(text) }.getOrNull() ?: return expectedStep == null && typeTag != null && typeTag != 0
+            val payload = obj.optJSONObject("payload") ?: obj
+            for (source in listOf(obj, payload)) {
+                val groupCode = source.opt("groupErrorMsg")?.toString().orEmpty()
+                if (groupCode.isNotEmpty() && groupCode != "0") return true
+                val errCode = source.opt("errorCode")?.toString().orEmpty()
+                if (errCode.isNotEmpty() && errCode != "0") return true
+            }
+            val proofSource = when {
+                HICHAIN_PROOF_KEYS.any { payload.has(it) } -> payload
+                HICHAIN_PROOF_KEYS.any { obj.has(it) } -> obj
+                else -> payload
+            }
+            val proofStep = when {
+                proofSource.has("isoSalt") -> 1
+                proofSource.has("returnCodeMac") -> 2
+                proofSource.has("encAuthToken") -> 3
+                else -> null
+            }
+            return if (expectedStep != null) {
+                proofStep == expectedStep
+            } else {
+                proofStep == null && typeTag != null && typeTag != 0
+            }
+        }
 
         private val KNOWN_SERVICES = listOf(
             0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A,

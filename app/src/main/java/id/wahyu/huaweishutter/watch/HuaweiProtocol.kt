@@ -200,6 +200,9 @@ class HuaweiSession {
     var bondState: Int = 0
     var encryptMethod: Int = 0
 
+    /** Batas atas ukuran slice 0x5A (diatur transport BLE sesuai MTU; RFCOMM tanpa batas tambahan). */
+    var maxSliceSize: Int = Int.MAX_VALUE
+
     /** 0 = normal, 2 = HiChain/HiChainLite, 4 = HiChain3. */
     var authMode: Int = 0
 
@@ -257,8 +260,9 @@ object HuaweiPackets {
 
         val headerLength = 5
         val footerLength = 2
-        val maxBodySize = session.sliceSize - headerLength - footerLength
-        require(maxBodySize > 2) { "sliceSize terlalu kecil: ${session.sliceSize}" }
+        val effectiveSlice = minOf(session.sliceSize, session.maxSliceSize).coerceAtLeast(20)
+        val maxBodySize = effectiveSlice - headerLength - footerLength
+        require(maxBodySize > 2) { "sliceSize terlalu kecil: $effectiveSlice" }
         val totalBody = 2 + body.size
         val packetCount = (totalBody + maxBodySize - 1) / maxBodySize
         if (packetCount == 1) return listOf(frameUnsliced(serviceId, commandId, body))
@@ -268,7 +272,7 @@ object HuaweiPackets {
         var sliceFlag = 1
         for (i in 0 until packetCount) {
             val remaining = body.size - offset
-            val packetSize = minOf(session.sliceSize, remaining + headerLength + footerLength +
+            val packetSize = minOf(effectiveSlice, remaining + headerLength + footerLength +
                 if (i == 0) 2 else 0)
             var contentSize = packetSize - headerLength - footerLength
             val frame = ByteArray(packetSize)
@@ -322,6 +326,9 @@ class HuaweiPacketParser(private val session: HuaweiSession) {
     private var buffer = ByteArray(0)
     private var slicePayload: ByteArray? = null
 
+    /** Callback opsional bila byte non-0x5A dilewati saat resync (diagnostik teredaksi). */
+    var onBadMagic: ((actual: Int, detail: String) -> Unit)? = null
+
     fun reset() {
         buffer = ByteArray(0)
         slicePayload = null
@@ -344,7 +351,20 @@ class HuaweiPacketParser(private val session: HuaweiSession) {
         if (buffer.isEmpty()) return null
         if ((buffer[0].toInt() and 0xFF) != HuaweiPackets.MAGIC) {
             // Buang byte sampai magic berikutnya agar aliran bisa pulih.
+            val actual = buffer[0].toInt() and 0xFF
             val idx = buffer.indexOfFirst { (it.toInt() and 0xFF) == HuaweiPackets.MAGIC }
+            val skipped = if (idx < 0) buffer.size else idx
+            val previewEnd = minOf(skipped, 32)
+            val preview = buffer.copyOfRange(0, previewEnd)
+            val hex = preview.toHex()
+            val ascii = preview.map { b ->
+                val c = b.toInt() and 0xFF
+                if (c in 0x20..0x7E) c.toChar() else '.'
+            }.joinToString("")
+            val detail = "buf=${buffer.size}B skipped=${skipped}B sliceBuf=${slicePayload?.size ?: 0}B " +
+                "resync=${if (idx >= 0) "0x5A@$idx" else "none"} hex=$hex ascii=\"$ascii\""
+            onBadMagic?.invoke(actual, detail)
+            slicePayload = null
             buffer = if (idx < 0) ByteArray(0) else buffer.copyOfRange(idx, buffer.size)
             if (buffer.isEmpty()) return null
         }
@@ -446,7 +466,7 @@ object HuaweiCrypto {
     val MESSAGE_RESPONSE = byteArrayOf(0x01, 0x10)
 
     fun digestSecret(authVersion: Int): ByteArray = when (authVersion) {
-        1 -> DIGEST_SECRET_V1.copyOf()
+        1, 4 -> DIGEST_SECRET_V1.copyOf()
         2 -> DIGEST_SECRET_V2.copyOf()
         else -> DIGEST_SECRET_V3.copyOf()
     }
