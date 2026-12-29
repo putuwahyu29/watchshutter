@@ -65,6 +65,10 @@ class AccountIdHelperTest {
             )
         )
         assertEquals(
+            "1234567890123456789",
+            AccountIdHelper.extractFromCookies("userId=1234567890123456789")
+        )
+        assertEquals(
             "12345678901234567890",
             AccountIdHelper.extractFromCookies("accountId=\"12345678901234567890\"")
         )

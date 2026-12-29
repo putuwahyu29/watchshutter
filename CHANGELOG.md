@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1 — Band 9/11 Pairing Hardening, 512B BLE Cap & Auto-Update
+- Capped BLE GATT write chunks at `min(mtu - 3, 512)` bytes to match Android 14+ `GATT_MAX_ATTR_LEN` limits.
+- Added `PendingRequest` predicate filtering in `HuaweiWatchClient` to ignore intermediate/stale HiChain packets (Band 9 / Band 11) and clearer recovery steps on rejected pairing keys.
+- Updated Account ID help/hint labels from "usually 17" to `15–20 digits (e.g. 17 or 19 digits)` and added 19-digit unit test.
+- Added silent automatic update check on app launch (12-hour throttle) with direct APK download dialog and homepage link (`https://huawrist.biz.id`) in About.
+
 ## [Unreleased] — Public Open-Source Standardization
 - Standardized repository name to `watchshutter` and updated in-app update checker URLs and tests.
 - Standardized copyright holder in `LICENSE` and app strings to **Agus Wahyu Dupayana (`@putuwahyu29`)**.

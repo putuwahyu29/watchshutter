@@ -140,6 +140,72 @@ fun HomeScreen(
         else -> WatchPage.WATCH
     }
 
+    var availableUpdate by remember {
+        mutableStateOf<id.wahyu.huaweishutter.watch.ReleaseInfo?>(null)
+    }
+
+    LaunchedEffect(Unit) {
+        val updatePrefs = context.getSharedPreferences("watchshutter_update_prefs", Context.MODE_PRIVATE)
+        val lastCheck = updatePrefs.getLong("last_auto_check_ms", 0L)
+        val now = System.currentTimeMillis()
+        if (now - lastCheck >= id.wahyu.huaweishutter.watch.UpdateChecker.AUTO_CHECK_INTERVAL_MS) {
+            updatePrefs.edit().putLong("last_auto_check_ms", now).apply()
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                id.wahyu.huaweishutter.watch.UpdateChecker.checkLatest(com.awd.watchshutter.BuildConfig.VERSION_NAME)
+            }
+            if (result is id.wahyu.huaweishutter.watch.UpdateCheckResult.UpdateAvailable) {
+                availableUpdate = result.latest
+            }
+        }
+    }
+
+    val updateRelease = availableUpdate
+    if (updateRelease != null) {
+        val rel = updateRelease
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { availableUpdate = null },
+            title = {
+                Text(stringResource(R.string.update_dialog_title, rel.tagName))
+            },
+            text = {
+                Text(
+                    buildString {
+                        append(
+                            stringResource(
+                                R.string.update_dialog_body,
+                                rel.tagName,
+                                com.awd.watchshutter.BuildConfig.VERSION_NAME
+                            )
+                        )
+                        if (rel.notes.isNotBlank()) {
+                            append("\n\n")
+                            append(rel.notes.take(400))
+                        }
+                    }
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, android.net.Uri.parse(rel.preferredUrl))
+                            )
+                        }
+                        availableUpdate = null
+                    }
+                ) {
+                    Text(stringResource(R.string.update_download_btn))
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { availableUpdate = null }) {
+                    Text(stringResource(R.string.update_later_btn))
+                }
+            }
+        )
+    }
+
     LaunchedEffect(Unit) {
         while (true) {
             accessibilityActive = ShutterAccessibilityService.instance != null

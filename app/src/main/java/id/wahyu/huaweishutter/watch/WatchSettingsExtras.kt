@@ -316,6 +316,19 @@ fun AboutAppCard() {
                 onClick = {
                     runCatching {
                         context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(UpdateChecker.HOMEPAGE_URL))
+                        )
+                    }
+                },
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.about_website))
+            }
+            FilledTonalButton(
+                onClick = {
+                    runCatching {
+                        context.startActivity(
                             Intent(Intent.ACTION_VIEW, Uri.parse(UpdateChecker.REPO_URL))
                         )
                     }

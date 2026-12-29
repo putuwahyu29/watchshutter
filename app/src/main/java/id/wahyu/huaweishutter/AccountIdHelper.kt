@@ -37,8 +37,7 @@ object AccountIdHelper {
             val value = runCatching {
                 URLDecoder.decode(rawValue, StandardCharsets.UTF_8.name())
             }.getOrDefault(rawValue).trim()
-            // Account ID Huawei murni digit; 17 digit yang umum,
-            // terima 15-20 digit agar variasi akun tetap tertangkap.
+            // Account ID Huawei murni digit; terima 15-20 digit (mis. 17 atau 19 digit).
             if (value.length in 15..20 && value.all { it.isDigit() }) {
                 candidates.add(Candidate(score, value))
             }

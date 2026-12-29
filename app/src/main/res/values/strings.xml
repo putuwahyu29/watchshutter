@@ -28,7 +28,7 @@
 
     <string name="settings">Pengaturan</string>
     <string name="account_id_label">Account ID Huawei</string>
-    <string name="account_id_hint">Login cloud.huawei.com di browser, lalu salin cookie \"userId\" (15–20 digit, umumnya 17 digit).</string>
+    <string name="account_id_hint">Login cloud.huawei.com di browser, lalu salin cookie \"userId\" (15–20 digit angka, misalnya 17 atau 19 digit).</string>
     <string name="account_id_invalid">Account ID harus berupa 6–20 digit angka.</string>
     <string name="secure_save_failed">Gagal mengenkripsi Account ID di perangkat (Android Keystore tidak tersedia). Nilai tidak disimpan.</string>
     <string name="save">Simpan</string>
@@ -89,7 +89,7 @@
     <string name="help_account_title">Cara mendapatkan Account ID</string>
     <string name="help_account_1">Buka cloud.huawei.com di browser komputer, lalu login dengan akun Huawei yang sama dengan di jam.</string>
     <string name="help_account_2">Tekan F12, buka tab Application, lalu Cookies, dan pilih situs cloud.huawei.com.</string>
-    <string name="help_account_3">Cari cookie bernama \"userId\", salin nilainya (15–20 digit angka, umumnya 17 digit).</string>
+    <string name="help_account_3">Cari cookie bernama \"userId\", salin nilainya (15–20 digit angka, misalnya 17 atau 19 digit).</string>
     <string name="help_account_4">Tempel angka itu sebagai Account ID di aplikasi ini, lalu ketuk Simpan &amp; Lanjut.</string>
     <string name="help_account_edit">Account ID bisa diganti kapan pun di halaman Pengaturan.</string>
 
@@ -151,5 +151,10 @@
     <string name="about_version">Versi v%1$s</string>
     <string name="about_creator">Pembuat: Agus Wahyu Dupayana (@putuwahyu29)</string>
     <string name="about_license">Lisensi: MIT</string>
+    <string name="about_website">Buka website (huawrist.biz.id)</string>
+    <string name="update_dialog_title">Pembaruan tersedia (%1$s)</string>
+    <string name="update_dialog_body">Versi baru WatchShutter (%1$s) tersedia. Saat ini Anda memakai v%2$s.</string>
+    <string name="update_download_btn">Unduh APK terbaru</string>
+    <string name="update_later_btn">Nanti</string>
     <string name="about_github">Buka repositori GitHub</string>
 </resources>

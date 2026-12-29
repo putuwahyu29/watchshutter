@@ -28,7 +28,7 @@
 
     <string name="settings">Settings</string>
     <string name="account_id_label">Huawei Account ID</string>
-    <string name="account_id_hint">Sign in to cloud.huawei.com in a browser, then copy the \"userId\" cookie (15–20 digits, usually 17).</string>
+    <string name="account_id_hint">Sign in to cloud.huawei.com in a browser, then copy the \"userId\" cookie (15–20 digits, e.g. 17 or 19 digits).</string>
     <string name="account_id_invalid">Account ID must be 6–20 digits.</string>
     <string name="secure_save_failed">Failed to encrypt Account ID on device (Android Keystore unavailable). Value was not saved.</string>
     <string name="save">Save</string>
@@ -89,7 +89,7 @@
     <string name="help_account_title">How to get your Account ID</string>
     <string name="help_account_1">Open cloud.huawei.com in a computer browser and sign in with the same Huawei account as on your watch.</string>
     <string name="help_account_2">Press F12, open the Application tab, then Cookies, and select the cloud.huawei.com site.</string>
-    <string name="help_account_3">Find the cookie named \"userId\" and copy its value (15–20 digits, usually 17).</string>
+    <string name="help_account_3">Find the cookie named \"userId\" and copy its value (15–20 digits, e.g. 17 or 19 digits).</string>
     <string name="help_account_4">Paste that number as the Account ID in this app, then tap Save &amp; Continue.</string>
     <string name="help_account_edit">You can change the Account ID anytime on the Settings page.</string>
 
@@ -151,5 +151,10 @@
     <string name="about_version">Version v%1$s</string>
     <string name="about_creator">Creator: Agus Wahyu Dupayana (@putuwahyu29)</string>
     <string name="about_license">License: MIT</string>
+    <string name="about_website">Open website (huawrist.biz.id)</string>
+    <string name="update_dialog_title">Update available (%1$s)</string>
+    <string name="update_dialog_body">A new version of WatchShutter (%1$s) is available. You are on v%2$s.</string>
+    <string name="update_download_btn">Download latest APK</string>
+    <string name="update_later_btn">Later</string>
     <string name="about_github">Open GitHub repository</string>
 </resources>

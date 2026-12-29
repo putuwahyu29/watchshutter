@@ -335,7 +335,7 @@ class BleTransport(
         writeMutex.withLock {
             val g = gatt ?: throw IOException("GATT belum terhubung")
             val ch = writeChar ?: throw IOException("Karakteristik FE01 tidak ada")
-            val maxChunk = maxOf(20, negotiatedMtu - 3)
+            val maxChunk = minOf(maxOf(20, negotiatedMtu - 3), 512)
             var offset = 0
             while (offset < data.size) {
                 val end = minOf(offset + maxChunk, data.size)

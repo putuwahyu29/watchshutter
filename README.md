@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Platform-Android-green?style=flat-square&logo=android" alt="Platform">
   <img src="https://img.shields.io/badge/Language-Kotlin-purple?style=flat-square&logo=kotlin" alt="Kotlin">
   <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-blue?style=flat-square&logo=jetpackcompose" alt="Jetpack Compose">
-  <img src="https://img.shields.io/badge/Version-v1.0.0-0ea5e9?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/Version-v1.0.1-0ea5e9?style=flat-square" alt="Version">
 </p>
 
 **WatchShutter** is an open-source Android app that bridges your smartwatch's **Remote Shutter** button directly to your phone's **stock camera app**, preserving native HDR, night mode, color tuning, and lens switching.

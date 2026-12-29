@@ -82,8 +82,13 @@ class HuaweiWatchClient(
     private var connectJob: Job? = null
     private var cameraStartedJob: Job? = null
 
+    private data class PendingRequest(
+        val deferred: CompletableDeferred<HuaweiPacket>,
+        val accept: ((HuaweiPacket) -> Boolean)? = null
+    )
+
     private val requestMutex = Mutex()
-    private val pending = ConcurrentHashMap<Int, CompletableDeferred<HuaweiPacket>>()
+    private val pending = ConcurrentHashMap<Int, PendingRequest>()
 
     private var supportedServices: Set<Int> = emptySet()
     private var commandsPerService: Map<Int, Set<Int>> = emptyMap()
@@ -94,7 +99,7 @@ class HuaweiWatchClient(
     private fun supportsCommand(service: Int, command: Int): Boolean =
         commandsPerService[service]?.contains(command) == true
 
-    /** Account ID valid = 6-32 digit angka (umumnya 17); selain itu kosong. */
+    /** Account ID valid = 6-32 digit angka (misalnya 17 atau 19 digit); selain itu kosong. */
     private fun normalizeAccountId(raw: String): String? {
         val digits = raw.trim()
         return if (digits.length in 6..32 && digits.all { it.isDigit() }) digits else null
@@ -164,7 +169,7 @@ class HuaweiWatchClient(
     private fun cleanupTransport() {
         ready = false
         cameraSupported = false
-        pending.values.forEach { it.completeExceptionally(IOException("Koneksi ditutup")) }
+        pending.values.forEach { it.deferred.completeExceptionally(IOException("Koneksi ditutup")) }
         pending.clear()
         parser.reset()
         transport?.close()
@@ -266,7 +271,7 @@ class HuaweiWatchClient(
                 onState(WatchConnState.RECONNECTING, reason)
             }
             disconnectWaiter?.complete(Unit)
-            pending.values.forEach { it.completeExceptionally(IOException(reason)) }
+            pending.values.forEach { it.deferred.completeExceptionally(IOException(reason)) }
             pending.clear()
         }
         transport = t
@@ -384,9 +389,15 @@ class HuaweiWatchClient(
             return
         }
         val key = (packet.serviceId shl 8) or packet.commandId
-        val waiter = pending.remove(key)
+        val waiter = pending[key]
         if (waiter != null) {
-            waiter.complete(packet)
+            val accepted = waiter.accept?.invoke(packet) ?: true
+            if (accepted) {
+                pending.remove(key, waiter)
+                waiter.deferred.complete(packet)
+            } else {
+                log("Paket perantara/basi diabaikan svc=0x${packet.serviceId.toString(16)} cmd=0x${packet.commandId.toString(16)}")
+            }
         } else {
             log("Paket asinkron svc=0x${packet.serviceId.toString(16)} cmd=0x${packet.commandId.toString(16)}")
         }
@@ -411,11 +422,12 @@ class HuaweiWatchClient(
         tlv: Tlv,
         encrypted: Boolean = true,
         sliced: Boolean = true,
-        timeoutMs: Long = 10_000
+        timeoutMs: Long = 10_000,
+        accept: ((HuaweiPacket) -> Boolean)? = null
     ): HuaweiPacket = requestMutex.withLock {
         val key = (serviceId shl 8) or commandId
         val deferred = CompletableDeferred<HuaweiPacket>()
-        pending[key] = deferred
+        pending[key] = PendingRequest(deferred, accept)
         try {
             send(serviceId, commandId, tlv, encrypted, sliced)
             withTimeoutOrNull(timeoutMs) { deferred.await() }
@@ -658,10 +670,11 @@ class HuaweiWatchClient(
             // konfirmasi pairing baru di jam.
             prefs.forgetSecretKey(dev.address)
             throw IOException(
-                "Kunci pairing lama ditolak jam dan sudah dihapus otomatis " +
-                    "(${e.message}). Putuskan, hubungkan lagi, lalu konfirmasi " +
-                    "pairing baru di jam. Pastikan account ID benar dan Huawei " +
-                    "Health sudah di-Paksa Berhenti."
+                "Kunci pairing lama ditolak jam/band dan sudah dihapus otomatis " +
+                    "(${e.message}). Langkah pemulihan (terutama Band 9 / Band 11): " +
+                    "1) Paksa Berhenti Huawei Health, 2) Putuskan lalu ketuk Hubungkan lagi, " +
+                    "3) Konfirmasi permintaan pairing di layar jam/band, " +
+                    "4) Pastikan Account ID (15–20 digit, mis. 17 atau 19 digit) sudah benar."
             )
         }
     }
@@ -840,7 +853,33 @@ class HuaweiWatchClient(
             .putString(0x01, value.toString())
             .put(0x02, operationCode)
             .put(0x03, i64beBytes(requestId))
-        return request(0x01, 0x28, tlv, encrypted = false, timeoutMs = timeoutMs)
+        val expectedMsg = if (operationCode == 2) messageId or 0x10 else messageId
+        val expectJsonStep = !(operationCode == 1 && messageId == 4) && !(operationCode == 2 && messageId == 3)
+        return request(
+            0x01, 0x28, tlv,
+            encrypted = false,
+            timeoutMs = timeoutMs,
+            accept = { pkt ->
+                if (!expectJsonStep) {
+                    true
+                } else {
+                    val raw = pkt.tlv.string(0x01)
+                    if (raw.isNullOrBlank()) {
+                        false
+                    } else {
+                        runCatching {
+                            val obj = JSONObject(raw)
+                            val err = obj.optJSONObject("payload")?.optInt("errorCode", 0) ?: 0
+                            if (err != 0) true
+                            else {
+                                val msg = obj.optInt("message", expectedMsg)
+                                msg == expectedMsg || obj.has("payload")
+                            }
+                        }.getOrDefault(false)
+                    }
+                }
+            }
+        )
     }
 
     private fun hiChainPayload(resp: HuaweiPacket): JSONObject {
