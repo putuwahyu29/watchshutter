@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WatchShutter</string>
+    <string name="accessibility_description">Presses the shutter button of the phone\'s stock camera app when the watch sends a remote photo command. This service only works with the phone\'s stock camera app.</string>
+
+    <string name="status_connected_to">Connected to %1$s</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_reconnecting">Reconnecting…</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_failed">Connection failed</string>
+    <string name="status_disconnected">Not connected</string>
+    <string name="status_connected_hint">Open Remote Shutter on your watch to take a photo.</string>
+    <string name="last_watch">Last watch</string>
+
+    <string name="connect_watch">Connect Watch</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="change_watch">Change watch</string>
+    <string name="searching_watches">Searching for watches nearby…</string>
+    <string name="watch_not_found">No watch found. Make sure the watch Bluetooth is on.</string>
+    <string name="search_again">Search again</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="check_accessibility">Accessibility is on</string>
+    <string name="check_account_id">Account ID is set</string>
+    <string name="check_battery">Battery unrestricted</string>
+    <string name="action_enable">Enable</string>
+    <string name="action_set">Set up</string>
+
+    <string name="settings">Settings</string>
+    <string name="account_id_label">Huawei Account ID</string>
+    <string name="account_id_hint">Sign in to cloud.huawei.com in a browser, then copy the \"userId\" cookie (15–20 digits, usually 17).</string>
+    <string name="account_id_invalid">Account ID must be 6–20 digits.</string>
+    <string name="secure_save_failed">Failed to encrypt Account ID on device (Android Keystore unavailable). Value was not saved.</string>
+    <string name="save">Save</string>
+    <string name="reset_pairing">Reset pairing for selected watch</string>
+    <string name="reset_pairing_done">Pairing key for the selected watch has been cleared.</string>
+    <string name="calibration_title">Shutter position calibration</string>
+    <string name="calibration_hint">Adjust only if the shutter tap misses in the stock camera.</string>
+    <string name="calibration_horizontal">Horizontal %1$d%%</string>
+    <string name="calibration_vertical">Vertical %1$d%%</string>
+    <string name="calibration_reset">Reset calibration</string>
+
+    <string name="test_shutter">Test Shutter</string>
+    <string name="crash_last">Last crash:</string>
+    <string name="delete_crash">Delete crash log</string>
+    <string name="error_opening_app_detail">Error opening the app:\n\n%1$s</string>
+    <string name="toast_enable_accessibility">Enable the \"WatchShutter\" accessibility service so the watch can press the shutter.</string>
+    <string name="notification_channel_name">Watch connection</string>
+    <string name="notification_channel_desc">Keeps the Remote Shutter connection to the watch</string>
+    <string name="app_tagline">Camera remote shutter from your watch</string>
+    <string name="status_ready">Ready</string>
+    <string name="status_not_ready">Not ready yet</string>
+    <string name="choose_watch">Choose a watch</string>
+    <string name="watch_paired">Already paired</string>
+    <string name="settings_desc">Theme, language, Account ID, and more</string>
+    <string name="steps_title">Steps</string>
+    <string name="step1_title">Step 1 · Account ID</string>
+    <string name="step1_desc">Enter your Huawei Account ID to get started.</string>
+    <string name="step2_title">Step 2 · Connect your watch</string>
+    <string name="step2_desc">Choose your watch, then connect.</string>
+    <string name="step3_title">Step 3 · Ready to shoot</string>
+    <string name="step3_desc">Turn on accessibility and unrestrict the battery.</string>
+    <string name="save_continue">Save &amp; Continue</string>
+    <string name="fill_account_first">Enter your Account ID first</string>
+    <string name="auto_connect_note">Your watch only connects when you tap Connect Watch.</string>
+    <string name="ready_to_shoot">Ready to shoot</string>
+    <string name="appearance_title">Appearance &amp; language</string>
+    <string name="theme_title">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="language_title">Language</string>
+    <string name="language_system">System</string>
+    <string name="language_indonesian">Indonesia</string>
+    <string name="language_english">English</string>
+    <string name="nav_watch">Watch</string>
+    <string name="nav_help">Help</string>
+    <string name="help_title">Help</string>
+    <string name="help_desc">How to connect your watch and enable accessibility.</string>
+
+    <string name="help_connect_title">How to connect your watch</string>
+    <string name="help_connect_1">Enter your Huawei Account ID on the Watch page (Step 1).</string>
+    <string name="help_connect_2">Force Stop the Huawei Health app on your phone. Do not unpair the watch from Huawei Health.</string>
+    <string name="help_connect_3">Tap Connect Watch, then choose your watch from the list.</string>
+    <string name="help_connect_4">Confirm pairing if prompted on the watch and/or phone.</string>
+    <string name="help_connect_5">Once connected, open Remote Shutter on the watch to open the camera and take photos.</string>
+    <string name="help_connect_auto">Your watch only connects when you tap Connect Watch — it never connects by itself when the app opens or the phone restarts. Your last watch is remembered, so that button connects straight to it.</string>
+
+    <string name="help_account_title">How to get your Account ID</string>
+    <string name="help_account_1">Open cloud.huawei.com in a computer browser and sign in with the same Huawei account as on your watch.</string>
+    <string name="help_account_2">Press F12, open the Application tab, then Cookies, and select the cloud.huawei.com site.</string>
+    <string name="help_account_3">Find the cookie named \"userId\" and copy its value (15–20 digits, usually 17).</string>
+    <string name="help_account_4">Paste that number as the Account ID in this app, then tap Save &amp; Continue.</string>
+    <string name="help_account_edit">You can change the Account ID anytime on the Settings page.</string>
+
+    <string name="help_access_title">Enabling accessibility</string>
+    <string name="help_access_intro">Accessibility is needed so WatchShutter can press the shutter button of your phone\'s stock camera. Turn it on in phone Settings &gt; Accessibility &gt; WatchShutter.</string>
+    <string name="help_access_blocked_title">If blocked by \"Restricted setting\"</string>
+    <string name="help_access_1">Open the WatchShutter app info: long-press the app icon and tap App info, or go to phone Settings &gt; Apps &gt; WatchShutter. A shortcut button is below.</string>
+    <string name="help_access_2">On the App info page, tap the three dots in the top-right corner.</string>
+    <string name="help_access_3">Choose \"Allow restricted settings\", then confirm with PIN/fingerprint if asked.</string>
+    <string name="help_access_4">Go back to phone Settings &gt; Accessibility &gt; WatchShutter and turn it on. It will no longer be blocked.</string>
+    <string name="help_open_app_info">Open WatchShutter app info</string>
+    <string name="help_open_accessibility">Open Accessibility settings</string>
+
+    <string name="help_tips_title">Tips</string>
+    <string name="help_tip_battery">Set WatchShutter\'s battery usage to \"Unrestricted\" so the phone does not drop the watch connection while the app is in the background.</string>
+    <string name="help_tip_camera">The camera that opens is always your phone\'s stock/default camera, so photos use the manufacturer\'s processing.</string>
+    <string name="help_tip_calibration">If the shutter tap misses in the stock camera, adjust the shutter position calibration on the Settings page.</string>
+    <string name="account_auto_button">Get automatically (Huawei sign-in)</string>
+    <string name="account_auto_privacy">You sign in only on Huawei\'s page; the app never stores your password. Only the Account ID is taken.</string>
+    <string name="account_auto_title">Huawei sign-in</string>
+    <string name="account_auto_waiting">Sign in with your Huawei account. The Account ID is taken automatically after sign-in succeeds.</string>
+    <string name="account_auto_found">Account ID found and saved.</string>
+    <string name="account_auto_status_waiting">Waiting for sign-in to finish…</string>
+    <string name="account_auto_status_detected">Sign-in detected, retrieving Account ID…</string>
+    <string name="account_auto_get_id">I have signed in — Get ID</string>
+    <string name="account_auto_cookie_names">Account ID not found yet. Cookie names present: %1$s. Report this list of names if needed, or close the dialog and enter the Account ID manually.</string>
+    <string name="account_auto_cookie_none">none</string>
+    <string name="account_show">Show</string>
+    <string name="account_hide">Hide</string>
+    <string name="close">Close</string>
+    <string name="capture_title">Photo, video, timer &amp; burst</string>
+    <string name="capture_mode">Stock camera mode</string>
+    <string name="capture_photo">Photo</string>
+    <string name="capture_video">Video</string>
+    <string name="capture_video_hint">Video mode opens the stock camera in video mode; the watch button starts and stops recording.</string>
+    <string name="timer_title">Timer before shutter</string>
+    <string name="timer_off">Off</string>
+    <string name="timer_seconds">%1$ds</string>
+    <string name="burst_title">Burst (rapid shots, photo mode)</string>
+    <string name="burst_count">%1$dx</string>
+
+    <string name="diagnostics_title">Protocol diagnostics</string>
+    <string name="diagnostics_show">Show log &amp; LinkParams</string>
+    <string name="diagnostics_hide">Hide log &amp; LinkParams</string>
+    <string name="diagnostics_empty">No protocol logs yet. Connect your watch to inspect LinkParams and connection details.</string>
+    <string name="diagnostics_clear">Clear log</string>
+
+    <string name="update_title">App updates</string>
+    <string name="update_current_version">Installed version: v%1$s</string>
+    <string name="update_check">Check for updates on GitHub</string>
+    <string name="update_checking">Checking latest release on GitHub…</string>
+    <string name="update_up_to_date">You are on the latest version (v%1$s).</string>
+    <string name="update_available">Update available: v%1$s (current v%2$s)</string>
+    <string name="update_download">Download from GitHub</string>
+    <string name="update_error">Failed to check for updates: %1$s</string>
+
+    <string name="about_title">About</string>
+    <string name="about_desc">WatchShutter is created by Agus Wahyu Dupayana (@putuwahyu29) to connect the Huawei/Honor watch Remote Shutter directly to your Android phone\'s stock camera app.</string>
+    <string name="about_version">Version v%1$s</string>
+    <string name="about_creator">Creator: Agus Wahyu Dupayana (@putuwahyu29)</string>
+    <string name="about_license">License: MIT</string>
+    <string name="about_github">Open GitHub repository</string>
+</resources>

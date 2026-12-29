@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WatchShutter</string>
+    <string name="accessibility_description">Menekan tombol shutter aplikasi kamera bawaan HP ketika jam mengirim perintah foto jarak jauh. Layanan ini hanya bekerja pada aplikasi kamera bawaan HP.</string>
+
+    <string name="status_connected_to">Terhubung ke %1$s</string>
+    <string name="status_connected">Terhubung</string>
+    <string name="status_reconnecting">Menghubungkan ulang…</string>
+    <string name="status_connecting">Menghubungkan…</string>
+    <string name="status_failed">Gagal terhubung</string>
+    <string name="status_disconnected">Belum terhubung</string>
+    <string name="status_connected_hint">Buka Remote Shutter di jam untuk memotret.</string>
+    <string name="last_watch">Jam terakhir</string>
+
+    <string name="connect_watch">Hubungkan Jam</string>
+    <string name="disconnect">Putuskan</string>
+    <string name="change_watch">Ganti jam</string>
+    <string name="searching_watches">Mencari jam di sekitar…</string>
+    <string name="watch_not_found">Jam tidak ditemukan. Pastikan Bluetooth jam menyala.</string>
+    <string name="search_again">Cari lagi</string>
+    <string name="cancel">Batal</string>
+
+    <string name="check_accessibility">Aksesibilitas aktif</string>
+    <string name="check_account_id">Account ID terisi</string>
+    <string name="check_battery">Baterai tidak dibatasi</string>
+    <string name="action_enable">Aktifkan</string>
+    <string name="action_set">Atur</string>
+
+    <string name="settings">Pengaturan</string>
+    <string name="account_id_label">Account ID Huawei</string>
+    <string name="account_id_hint">Login cloud.huawei.com di browser, lalu salin cookie \"userId\" (15–20 digit, umumnya 17 digit).</string>
+    <string name="account_id_invalid">Account ID harus berupa 6–20 digit angka.</string>
+    <string name="secure_save_failed">Gagal mengenkripsi Account ID di perangkat (Android Keystore tidak tersedia). Nilai tidak disimpan.</string>
+    <string name="save">Simpan</string>
+    <string name="reset_pairing">Reset pairing jam terpilih</string>
+    <string name="reset_pairing_done">Kunci pairing jam terpilih sudah dihapus.</string>
+    <string name="calibration_title">Kalibrasi posisi shutter</string>
+    <string name="calibration_hint">Geser hanya bila ketukan shutter meleset di kamera bawaan.</string>
+    <string name="calibration_horizontal">Horizontal %1$d%%</string>
+    <string name="calibration_vertical">Vertikal %1$d%%</string>
+    <string name="calibration_reset">Reset kalibrasi</string>
+
+    <string name="test_shutter">Tes Jepret</string>
+    <string name="crash_last">Crash terakhir:</string>
+    <string name="delete_crash">Hapus catatan crash</string>
+    <string name="error_opening_app_detail">Error saat membuka aplikasi:\n\n%1$s</string>
+    <string name="toast_enable_accessibility">Aktifkan aksesibilitas \"WatchShutter\" agar jam bisa menekan shutter.</string>
+    <string name="notification_channel_name">Koneksi jam</string>
+    <string name="notification_channel_desc">Menjaga koneksi Remote Shutter ke jam</string>
+    <string name="app_tagline">Remote shutter kamera dari jam kamu</string>
+    <string name="status_ready">Siap</string>
+    <string name="status_not_ready">Belum siap</string>
+    <string name="choose_watch">Pilih jam</string>
+    <string name="watch_paired">Sudah ter-pairing</string>
+    <string name="settings_desc">Tema, bahasa, Account ID, dan lainnya</string>
+    <string name="steps_title">Langkah-langkah</string>
+    <string name="step1_title">Langkah 1 · Account ID</string>
+    <string name="step1_desc">Isi Account ID Huawei kamu untuk mulai.</string>
+    <string name="step2_title">Langkah 2 · Hubungkan jam</string>
+    <string name="step2_desc">Pilih jam kamu lalu hubungkan.</string>
+    <string name="step3_title">Langkah 3 · Siap foto</string>
+    <string name="step3_desc">Aktifkan aksesibilitas dan bebaskan baterai.</string>
+    <string name="save_continue">Simpan &amp; Lanjut</string>
+    <string name="fill_account_first">Isi Account ID dulu</string>
+    <string name="auto_connect_note">Jam hanya terhubung saat Anda mengetuk Hubungkan Jam.</string>
+    <string name="ready_to_shoot">Siap foto</string>
+    <string name="appearance_title">Tampilan &amp; bahasa</string>
+    <string name="theme_title">Tema</string>
+    <string name="theme_system">Sistem</string>
+    <string name="theme_light">Terang</string>
+    <string name="theme_dark">Gelap</string>
+    <string name="language_title">Bahasa</string>
+    <string name="language_system">Sistem</string>
+    <string name="language_indonesian">Indonesia</string>
+    <string name="language_english">English</string>
+    <string name="nav_watch">Jam</string>
+    <string name="nav_help">Bantuan</string>
+    <string name="help_title">Bantuan</string>
+    <string name="help_desc">Cara menghubungkan jam dan mengaktifkan aksesibilitas.</string>
+
+    <string name="help_connect_title">Cara menghubungkan jam</string>
+    <string name="help_connect_1">Isi Account ID Huawei kamu di halaman Jam (Langkah 1).</string>
+    <string name="help_connect_2">Paksa Berhenti aplikasi Huawei Health di HP. Jangan unpair / putuskan jam dari Huawei Health.</string>
+    <string name="help_connect_3">Ketuk Hubungkan Jam, lalu pilih jam kamu dari daftar.</string>
+    <string name="help_connect_4">Konfirmasi pairing bila diminta di jam dan/atau HP.</string>
+    <string name="help_connect_5">Setelah terhubung, buka Remote Shutter di jam untuk membuka kamera dan memotret.</string>
+    <string name="help_connect_auto">Jam hanya terhubung saat Anda mengetuk Hubungkan Jam — tidak tersambung sendiri saat aplikasi dibuka atau HP menyala. Jam terakhir diingat, jadi tombol itu langsung menyambung ke jam tersebut.</string>
+
+    <string name="help_account_title">Cara mendapatkan Account ID</string>
+    <string name="help_account_1">Buka cloud.huawei.com di browser komputer, lalu login dengan akun Huawei yang sama dengan di jam.</string>
+    <string name="help_account_2">Tekan F12, buka tab Application, lalu Cookies, dan pilih situs cloud.huawei.com.</string>
+    <string name="help_account_3">Cari cookie bernama \"userId\", salin nilainya (15–20 digit angka, umumnya 17 digit).</string>
+    <string name="help_account_4">Tempel angka itu sebagai Account ID di aplikasi ini, lalu ketuk Simpan &amp; Lanjut.</string>
+    <string name="help_account_edit">Account ID bisa diganti kapan pun di halaman Pengaturan.</string>
+
+    <string name="help_access_title">Mengaktifkan aksesibilitas</string>
+    <string name="help_access_intro">Aksesibilitas diperlukan agar WatchShutter bisa menekan tombol shutter kamera bawaan HP. Aktifkan di Pengaturan HP &gt; Aksesibilitas &gt; WatchShutter.</string>
+    <string name="help_access_blocked_title">Bila terblokir \"Pengaturan terbatas\"</string>
+    <string name="help_access_1">Buka Info aplikasi WatchShutter: tekan lama ikon aplikasi lalu ketuk Info aplikasi, atau lewat Pengaturan HP &gt; Aplikasi &gt; WatchShutter. Tombol pintasnya ada di bawah.</string>
+    <string name="help_access_2">Di halaman Info aplikasi, ketuk titik tiga di pojok kanan atas.</string>
+    <string name="help_access_3">Pilih \"Izinkan pengaturan terbatas\" (Allow restricted settings), lalu konfirmasi bila diminta PIN/sidik jari.</string>
+    <string name="help_access_4">Kembali ke Pengaturan HP &gt; Aksesibilitas &gt; WatchShutter, lalu aktifkan. Sekarang tidak terblokir lagi.</string>
+    <string name="help_open_app_info">Buka Info aplikasi WatchShutter</string>
+    <string name="help_open_accessibility">Buka pengaturan Aksesibilitas</string>
+
+    <string name="help_tips_title">Tips</string>
+    <string name="help_tip_battery">Atur baterai WatchShutter ke \"Tidak dibatasi\" agar koneksi jam tidak diputus HP saat aplikasi di latar belakang.</string>
+    <string name="help_tip_camera">Kamera yang dibuka selalu kamera bawaan/default HP kamu, jadi hasil foto memakai pemrosesan pabrikan.</string>
+    <string name="help_tip_calibration">Bila ketukan shutter meleset di kamera bawaan, atur kalibrasi posisi shutter di halaman Pengaturan.</string>
+    <string name="account_auto_button">Ambil otomatis (Login Huawei)</string>
+    <string name="account_auto_privacy">Login hanya di halaman Huawei, kata sandi tidak disimpan aplikasi. Yang diambil hanya Account ID.</string>
+    <string name="account_auto_title">Login Huawei</string>
+    <string name="account_auto_waiting">Login dengan akun Huawei kamu. Account ID diambil otomatis setelah login berhasil.</string>
+    <string name="account_auto_found">Account ID ditemukan dan tersimpan.</string>
+    <string name="account_auto_status_waiting">Menunggu login selesai…</string>
+    <string name="account_auto_status_detected">Login terdeteksi, mengambil Account ID…</string>
+    <string name="account_auto_get_id">Saya sudah login — Ambil ID</string>
+    <string name="account_auto_cookie_names">Account ID belum ditemukan. Nama cookie yang ada: %1$s. Laporkan daftar nama ini bila perlu, atau tutup dialog lalu isi Account ID manual.</string>
+    <string name="account_auto_cookie_none">tidak ada</string>
+    <string name="account_show">Tampilkan</string>
+    <string name="account_hide">Sembunyikan</string>
+    <string name="close">Tutup</string>
+    <string name="capture_title">Foto, video, timer &amp; burst</string>
+    <string name="capture_mode">Mode kamera bawaan</string>
+    <string name="capture_photo">Foto</string>
+    <string name="capture_video">Video</string>
+    <string name="capture_video_hint">Mode video membuka kamera bawaan dalam mode video; tombol jam memulai dan menghentikan rekaman.</string>
+    <string name="timer_title">Timer sebelum jepret</string>
+    <string name="timer_off">Mati</string>
+    <string name="timer_seconds">%1$d dtk</string>
+    <string name="burst_title">Burst (jepretan beruntun, mode foto)</string>
+    <string name="burst_count">%1$dx</string>
+
+    <string name="diagnostics_title">Diagnostik protokol</string>
+    <string name="diagnostics_show">Tampilkan log &amp; LinkParams</string>
+    <string name="diagnostics_hide">Sembunyikan log &amp; LinkParams</string>
+    <string name="diagnostics_empty">Belum ada log protokol. Hubungkan jam untuk melihat LinkParams dan detail koneksi.</string>
+    <string name="diagnostics_clear">Bersihkan log</string>
+
+    <string name="update_title">Pembaruan aplikasi</string>
+    <string name="update_current_version">Versi terpasang: v%1$s</string>
+    <string name="update_check">Cek pembaruan dari GitHub</string>
+    <string name="update_checking">Memeriksa rilis terbaru di GitHub…</string>
+    <string name="update_up_to_date">Aplikasi sudah versi terbaru (v%1$s).</string>
+    <string name="update_available">Pembaruan tersedia: v%1$s (sekarang v%2$s)</string>
+    <string name="update_download">Unduh dari GitHub</string>
+    <string name="update_error">Gagal memeriksa pembaruan: %1$s</string>
+
+    <string name="about_title">Tentang aplikasi</string>
+    <string name="about_desc">WatchShutter dibuat oleh Agus Wahyu Dupayana (@putuwahyu29) untuk menghubungkan tombol Remote Shutter jam Huawei/Honor langsung ke aplikasi kamera bawaan HP Android.</string>
+    <string name="about_version">Versi v%1$s</string>
+    <string name="about_creator">Pembuat: Agus Wahyu Dupayana (@putuwahyu29)</string>
+    <string name="about_license">Lisensi: MIT</string>
+    <string name="about_github">Buka repositori GitHub</string>
+</resources>
