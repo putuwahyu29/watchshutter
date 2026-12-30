@@ -448,6 +448,35 @@ fun WatchCard(
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
 
       if (page == WatchPage.WATCH) {
+        if (!allReady) {
+            val topStepsDone = listOf(accountReady, step2Done, step3Done).count { it }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    stringResource(R.string.steps_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.tertiaryContainer
+                ) {
+                    Text(
+                        "$topStepsDone/3",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
         // --- Langkah 1 (setup): Account ID, tampil di atas bila kosong ---
         AnimatedVisibility(visible = !accountReady) {
             Card(

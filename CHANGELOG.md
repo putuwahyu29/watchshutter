@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.5 — Top Setup Progress Indicator
+- Added a compact `Steps` / `X/3` progress header at the top of the Watch screen while setup is incomplete so users can see their overall progress without scrolling to the bottom card.
+
 ## 1.0.4 — Automatic Huawei Login "Find Device" Guidance
 - Added clear **"Find Device"** guidance in the automatic Huawei sign-in dialog and cookie-not-found status message (Indonesian & English) so users know what to tap on the Huawei Mobile Cloud menu.
 
