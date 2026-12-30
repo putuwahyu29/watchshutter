@@ -84,6 +84,7 @@
     <string name="help_connect_3">Tap Connect Watch, then choose your watch from the list.</string>
     <string name="help_connect_4">Confirm pairing if prompted on the watch and/or phone.</string>
     <string name="help_connect_5">Once connected, open Remote Shutter on the watch to open the camera and take photos.</string>
+    <string name="help_connect_gated">Watch GT 6/GT 7 and Band 11/11 Pro only: unpair/unbind the watch in Huawei Health before connecting, because the watch can only be bound to one app. Do not accept any data-erasure warning on the watch. Afterwards, the watch can be paired back to Huawei Health. Other models only need Huawei Health Force Stopped as in step 2.</string>
     <string name="help_connect_auto">Your watch only connects when you tap Connect Watch — it never connects by itself when the app opens or the phone restarts. Your last watch is remembered, so that button connects straight to it.</string>
 
     <string name="help_account_title">How to get your Account ID</string>

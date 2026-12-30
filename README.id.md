@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Platform-Android-green?style=flat-square&logo=android" alt="Platform">
   <img src="https://img.shields.io/badge/Language-Kotlin-purple?style=flat-square&logo=kotlin" alt="Kotlin">
   <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-blue?style=flat-square&logo=jetpackcompose" alt="Jetpack Compose">
-  <img src="https://img.shields.io/badge/Versi-v1.0.1-0ea5e9?style=flat-square" alt="Versi">
+  <img src="https://img.shields.io/badge/Versi-v1.0.6-0ea5e9?style=flat-square" alt="Versi">
 </p>
 
 **WatchShutter** adalah aplikasi Android open-source yang menghubungkan tombol **Remote Shutter** smartwatch langsung ke **aplikasi kamera bawaan HP**, sehingga kualitas HDR, mode malam, pemrosesan warna, dan perpindahan lensa pabrikan tetap utuh.
@@ -47,7 +47,7 @@
 ## Perangkat yang Didukung
 | Kategori | Dukungan |
 | --- | --- |
-| **Smartwatch** | Jam Huawei & Honor dengan dukungan Remote Shutter |
+| **Smartwatch** | Jam Huawei dengan dukungan Remote Shutter. Terverifikasi di unit asli: Watch GT 5 dan Band 10. GT 6/GT 7 dan Band 11/11 Pro memakai jalur koneksi gerbang v1.0.6, belum terverifikasi di unit asli. Honor eksperimental dan belum teruji. |
 | **HP Android** | Android 8.0+ (API 26), target API 35 |
 
 ## Cara Memasang (APK Signed)
@@ -59,7 +59,7 @@
 
 ## Pengaturan Awal
 1. **Account ID (Langkah 1):** Ketuk **Ambil otomatis** untuk mengambil angka Account ID secara aman (kata sandi tidak disimpan; sesi WebView langsung dibersihkan saat ditutup) atau isi manual.
-2. **Lepaskan Koneksi Jam Sementara (Langkah 2):** Jam hanya menerima satu koneksi aktif dalam satu waktu. **Paksa Berhenti** aplikasi pendamping resmi jam di Pengaturan HP (**jangan unpair**), lalu ketuk **Hubungkan Jam** di WatchShutter.
+2. **Lepaskan Koneksi Jam Sementara (Langkah 2):** Jam hanya menerima satu koneksi aktif dalam satu waktu. **Paksa Berhenti** aplikasi pendamping resmi jam di Pengaturan HP (**jangan unpair**), lalu ketuk **Hubungkan Jam** di WatchShutter. **Pengecualian — Watch GT 6/GT 7 dan Band 11/11 Pro:** lepas pasangan (unpair/unbind) jam di Huawei Health dulu (jam hanya bisa terikat ke satu aplikasi; jangan setujui peringatan hapus data), hubungkan di WatchShutter, lalu pasangkan lagi ke Huawei Health sesudahnya.
 3. **Aktifkan Layanan Aksesibilitas (Langkah 3):** Dipakai khusus untuk membuka kamera bawaan dan menekan tombol shutter saat ada event dari jam.
 
 ## Cek Pembaruan Aplikasi

@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Platform-Android-green?style=flat-square&logo=android" alt="Platform">
   <img src="https://img.shields.io/badge/Language-Kotlin-purple?style=flat-square&logo=kotlin" alt="Kotlin">
   <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-blue?style=flat-square&logo=jetpackcompose" alt="Jetpack Compose">
-  <img src="https://img.shields.io/badge/Version-v1.0.1-0ea5e9?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/Version-v1.0.6-0ea5e9?style=flat-square" alt="Version">
 </p>
 
 **WatchShutter** is an open-source Android app that bridges your smartwatch's **Remote Shutter** button directly to your phone's **stock camera app**, preserving native HDR, night mode, color tuning, and lens switching.
@@ -47,7 +47,7 @@
 ## Supported Devices
 | Category | Support |
 | --- | --- |
-| **Smartwatches** | Huawei & Honor watches with Remote Shutter support |
+| **Smartwatches** | Huawei watches with Remote Shutter support. Verified on physical units: Watch GT 5 and Band 10. GT 6/GT 7 and Band 11/11 Pro use the v1.0.6 gated connection path, not yet verified on physical units. Honor is experimental and unverified. |
 | **Android Phones** | Android 8.0+ (API 26), target API 35 |
 
 ## Installation (Signed APK)
@@ -59,7 +59,7 @@
 
 ## First-Time Setup
 1. **Account ID (Step 1):** Tap **Auto-fetch** to retrieve your numeric Account ID securely (no password is stored; WebView session data is cleared immediately on close) or enter it manually.
-2. **Release Watch Connection (Step 2):** Watches allow only one active companion connection at a time. Temporarily **Force Stop** your watch's official companion app in Android Settings (**do not unpair**), then tap **Connect Watch** in WatchShutter.
+2. **Release Watch Connection (Step 2):** Watches allow only one active companion connection at a time. Temporarily **Force Stop** your watch's official companion app in Android Settings (**do not unpair**), then tap **Connect Watch** in WatchShutter. **Exception — Watch GT 6/GT 7 and Band 11/11 Pro:** unpair/unbind the watch in Huawei Health first (it can only be bound to one app; do not accept data-erasure warnings), connect in WatchShutter, and pair it back to Huawei Health afterwards.
 3. **Enable Accessibility Service (Step 3):** Used solely to open the stock camera app and press the shutter button on watch events.
 
 ## In-App Update Checker

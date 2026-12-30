@@ -1452,6 +1452,11 @@ private fun HelpContent() {
             HelpStep(4, R.string.help_connect_4)
             HelpStep(5, R.string.help_connect_5)
             Text(
+                stringResource(R.string.help_connect_gated),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
                 stringResource(R.string.help_connect_auto),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

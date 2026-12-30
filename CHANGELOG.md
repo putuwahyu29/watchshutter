@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.6 — Gated Connection Fix for GT 6/GT 7 and Band 11/11 Pro
+- Watch GT 6/GT 6 Pro, GT 7/GT 7 Pro, Band 11, and Band 11 Pro now use a gated connection path (same policy as HuaFace Studio v1.0.6): secure RFCOMM only (20s), first pairing never over BLE, BLE only for saved-key reconnect from a visible advertisement, transport fallback also on auth failure, remembered successful transport per address, and a cap on repeated auth-failure reconnect cycles.
+- For those models, guidance now says to unpair/unbind in Huawei Health first (the watch can only be bound to one app; do not accept data-erasure warnings). Other models keep the previous guidance.
+- GT 5, Band 10, and other previously working models keep the exact v1.0.5 connection path, including connect-only-on-tap and session reconnect. The gated fix is not yet verified on physical GT 6/GT 7/Band 11 Pro units.
+
 ## 1.0.5 — Top Setup Progress Indicator
 - Added a compact `Steps` / `X/3` progress header at the top of the Watch screen while setup is incomplete so users can see their overall progress without scrolling to the bottom card.
 

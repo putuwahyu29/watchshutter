@@ -84,6 +84,7 @@
     <string name="help_connect_3">Ketuk Hubungkan Jam, lalu pilih jam kamu dari daftar.</string>
     <string name="help_connect_4">Konfirmasi pairing bila diminta di jam dan/atau HP.</string>
     <string name="help_connect_5">Setelah terhubung, buka Remote Shutter di jam untuk membuka kamera dan memotret.</string>
+    <string name="help_connect_gated">Khusus Watch GT 6/GT 7 dan Band 11/11 Pro: lepas pasangan (unpair/unbind) jam di Huawei Health dulu sebelum menghubungkan, karena jam hanya bisa terikat ke satu aplikasi. Jangan setujui peringatan hapus data di jam. Sesudah selesai, jam bisa dipasangkan lagi ke Huawei Health. Model lain tetap cukup Paksa Berhenti Huawei Health seperti langkah 2.</string>
     <string name="help_connect_auto">Jam hanya terhubung saat Anda mengetuk Hubungkan Jam — tidak tersambung sendiri saat aplikasi dibuka atau HP menyala. Jam terakhir diingat, jadi tombol itu langsung menyambung ke jam tersebut.</string>
 
     <string name="help_account_title">Cara mendapatkan Account ID</string>

@@ -69,6 +69,8 @@ object HuaweiUuids {
 @SuppressLint("MissingPermission")
 class RfcommTransport(
     private val device: BluetoothDevice,
+    /** Model gerbang v1.0.6: secure saja, satu stage 20 detik. */
+    private val gated: Boolean = false,
     private val cancelDiscovery: () -> Unit
 ) : HuaweiTransport {
     override val name = "Bluetooth Classic (RFCOMM)"
@@ -82,13 +84,18 @@ class RfcommTransport(
     override suspend fun connect() {
         cancelDiscovery()
         val sdp = if (HuaweiUuids.isHonor(device)) HuaweiUuids.HONOR_SDP else HuaweiUuids.SDP
-        // Pola HuaFace Studio yang terbukti: coba socket secure dulu, lalu
-        // insecure, masing-masing timeout 7 detik (connect RFCOMM bisa
-        // menggantung lama bila Huawei Health masih memegang jam).
-        val modes: List<Pair<String, () -> BluetoothSocket>> = listOf(
-            "secure" to { device.createRfcommSocketToServiceRecord(sdp) },
-            "insecure" to { device.createInsecureRfcommSocketToServiceRecord(sdp) }
-        )
+        // Jalur lama (model kompatibel): socket secure lalu insecure,
+        // masing-masing timeout 7 detik. Model gerbang: secure saja,
+        // satu stage 20 detik, tanpa insecure.
+        val timeoutMs = if (gated) 20_000L else 7_000L
+        val modes: List<Pair<String, () -> BluetoothSocket>> = if (gated) {
+            listOf("secure" to { device.createRfcommSocketToServiceRecord(sdp) })
+        } else {
+            listOf(
+                "secure" to { device.createRfcommSocketToServiceRecord(sdp) },
+                "insecure" to { device.createInsecureRfcommSocketToServiceRecord(sdp) }
+            )
+        }
         var lastError: Exception? = null
         for ((label, factory) in modes) {
             val s = factory()
@@ -103,8 +110,8 @@ class RfcommTransport(
                         connected.completeExceptionally(t)
                     }
                 }, "huawei-rfcomm-connect-$label").apply { isDaemon = true }.start()
-                withTimeoutOrNull(7_000) { connected.await() }
-                    ?: throw IOException("Timeout RFCOMM $label (7 detik)")
+                withTimeoutOrNull(timeoutMs) { connected.await() }
+                    ?: throw IOException("Timeout RFCOMM $label (${timeoutMs / 1000} detik)")
                 if (!s.isConnected) throw IOException("RFCOMM $label tidak terhubung")
                 Thread({ readLoop(s) }, "huawei-rfcomm-read").apply { isDaemon = true }.start()
                 return
@@ -113,6 +120,12 @@ class RfcommTransport(
                 runCatching { s.close() }
                 socket = null
             }
+        }
+        if (gated) {
+            throw IOException(
+                "RFCOMM secure gagal: ${lastError?.message}. " +
+                    GatedConnectionPolicy.UNPAIR_INSTRUCTION_ID
+            )
         }
         throw IOException(
             "RFCOMM gagal (secure+insecure): ${lastError?.message}. " +
@@ -162,8 +175,16 @@ class RfcommTransport(
 class BleTransport(
     private val context: Context,
     private val device: BluetoothDevice,
-    private val onLog: ((String) -> Unit)? = null
+    private val onLog: ((String) -> Unit)? = null,
+    /** Model gerbang v1.0.6: direct connect dipotong, lalu autoConnect. */
+    private val gated: Boolean = false,
+    private val autoConnect: Boolean = false,
+    /** Batas menunggu STATE_CONNECTED khusus gerbang (8 dtk direct, 20 dtk autoConnect). */
+    private val gatedConnectTimeoutMs: Long? = null
 ) : HuaweiTransport {
+
+    /** Batas payload write sesi gerbang: min(mtuLinkParams, mtuGatt-3, 512). */
+    @Volatile var payloadLimitOverride: Int? = null
     override val name = "BLE (FE86)"
     override var onData: ((ByteArray) -> Unit)? = null
     override var onDisconnected: ((String) -> Unit)? = null
@@ -178,6 +199,7 @@ class BleTransport(
     private var notifyChar: BluetoothGattCharacteristic? = null
     @Volatile private var closed = false
     @Volatile private var channelReady = false
+    @Volatile private var gattConnected = false
     @Volatile override var negotiatedMtu: Int = 23
         private set
     private var connectStartedAtMs: Long = 0L
@@ -190,8 +212,10 @@ class BleTransport(
     private var discoveryTimeoutJob: Job? = null
     private var cccdJob: Job? = null
     private var cccdTimeoutJob: Job? = null
+    private var gatedConnectTimeoutJob: Job? = null
 
     private fun cancelStageJobs() {
+        gatedConnectTimeoutJob?.cancel(); gatedConnectTimeoutJob = null
         mtuFallbackJob?.cancel(); mtuFallbackJob = null
         discoveryJob?.cancel(); discoveryJob = null
         discoveryTimeoutJob?.cancel(); discoveryTimeoutJob = null
@@ -312,6 +336,7 @@ class BleTransport(
             val elapsed = if (connectStartedAtMs > 0L) System.currentTimeMillis() - connectStartedAtMs else -1L
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
+                    gattConnected = true
                     cancelStageJobs()
                     discoveryStarted.set(false)
                     serviceRefreshTried.set(false)
@@ -333,9 +358,10 @@ class BleTransport(
                     }
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
+                    gattConnected = false
                     cancelStageJobs()
                     channelReady = false
-                    val friendly = when (status) {
+                    val friendlyBase = when (status) {
                         147 -> "Timeout koneksi BLE (147, ${elapsed}ms). Tidak perlu Reset Kunci Pairing. " +
                             "Putus koneksi sementara di Bluetooth HP (tanpa unpair), Paksa Berhenti Huawei Health, " +
                             "matikan-nyalakan Bluetooth, dekatkan jam & nyalakan layarnya."
@@ -346,6 +372,12 @@ class BleTransport(
                         19 -> "Jam menolak/memutus koneksi BLE (19, ${elapsed}ms). Pastikan Huawei Health " +
                             "sudah di-Paksa Berhenti dan tidak terhubung ke HP lain."
                         else -> "BLE putus (status $status, ${elapsed}ms)"
+                    }
+                    val friendly = if (gated) {
+                        "BLE putus (status $status, ${elapsed}ms). " +
+                            GatedConnectionPolicy.UNPAIR_INSTRUCTION_ID
+                    } else {
+                        friendlyBase
                     }
                     val d = connectDeferred
                     if (d != null && !d.isCompleted) {
@@ -459,6 +491,12 @@ class BleTransport(
             mtuFallbackJob?.cancel()
             mtuFallbackJob = null
             negotiatedMtu = if (status == BluetoothGatt.GATT_SUCCESS && mtu >= 23) mtu else 23
+            if (gated && (status != BluetoothGatt.GATT_SUCCESS || mtu < 23)) {
+                onLog?.invoke(
+                    "MTU gerbang tidak valid (status=$status, mtu=$mtu) — dipakai 23 byte, " +
+                        "payload write dibatasi min(mtuLinkParams, mtuGatt-3, 512)"
+                )
+            }
             onLog?.invoke("MTU dinegosiasikan: $mtu byte (status=$status, dipakai=$negotiatedMtu)")
             startServiceDiscovery(g, "onMtuChanged")
         }
@@ -501,14 +539,47 @@ class BleTransport(
         discoveryStarted.set(false)
         serviceRefreshTried.set(false)
         channelReady = false
+        gattConnected = false
+        // Selalu TRANSPORT_LE, tidak pernah TRANSPORT_AUTO.
         gatt = device.connectGatt(
-            context, false, callback,
+            context, if (gated) autoConnect else false, callback,
             BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, mainHandler
         ) ?: throw IOException(
             "connectGatt mengembalikan null. Pastikan Bluetooth aktif lalu coba lagi. Tidak perlu Reset Kunci Pairing."
         )
-        val connected = withTimeoutOrNull(35_000) {
+        if (gated && gatedConnectTimeoutMs != null) {
+            // Direct connect gerbang dipotong bila GATT belum tersambung
+            // dalam batasnya; sesudah tersambung, timeout tahap
+            // discovery/CCCD yang berlaku.
+            gatedConnectTimeoutJob?.cancel()
+            gatedConnectTimeoutJob = transportScope.launch {
+                delay(gatedConnectTimeoutMs)
+                if (!closed && !gattConnected && !deferred.isCompleted) {
+                    onLog?.invoke(
+                        "BLE gerbang tidak tersambung dalam ${gatedConnectTimeoutMs / 1000} dtk — memotong percobaan ini."
+                    )
+                    deferred.completeExceptionally(
+                        IOException(
+                            "Timeout connect BLE gerbang (${gatedConnectTimeoutMs / 1000} dtk). " +
+                                GatedConnectionPolicy.UNPAIR_INSTRUCTION_ID
+                        )
+                    )
+                    runCatching { gatt?.disconnect() }
+                    runCatching { gatt?.close() }
+                }
+            }
+        }
+        val overallTimeoutMs = if (gated) 60_000L else 35_000L
+        val connected = withTimeoutOrNull(overallTimeoutMs) {
             deferred.await()
+        }
+        gatedConnectTimeoutJob?.cancel()
+        gatedConnectTimeoutJob = null
+        if (connected == null && gated) {
+            throw IOException(
+                "Timeout connect BLE gerbang / aktifkan notify FE02. " +
+                    GatedConnectionPolicy.UNPAIR_INSTRUCTION_ID
+            )
         }
         connected ?: throw IOException(
             "Timeout connect BLE / aktifkan notify FE02 (35 dtk). " +
@@ -520,7 +591,10 @@ class BleTransport(
         writeMutex.withLock {
             val g = gatt ?: throw IOException("GATT belum terhubung")
             val ch = writeChar ?: throw IOException("Karakteristik FE01 tidak ada")
-            val maxChunk = minOf(maxOf(20, negotiatedMtu - 3), 512)
+            val maxChunk = minOf(
+                maxOf(20, negotiatedMtu - 3), 512,
+                payloadLimitOverride ?: 512
+            ).coerceAtLeast(20)
             var offset = 0
             while (offset < data.size) {
                 val end = minOf(offset + maxChunk, data.size)
@@ -556,6 +630,7 @@ class BleTransport(
     override fun close() {
         closed = true
         channelReady = false
+        gattConnected = false
         cancelStageJobs()
         transportScope.cancel()
         val err = IOException("Koneksi BLE ditutup")

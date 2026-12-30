@@ -77,6 +77,17 @@ class HuaweiWatchClient(
     private var device: BluetoothDevice? = null
     private var usedTransport: WatchTransport = WatchTransport.CLASSIC
 
+    // Sesi model gerbang v1.0.6 (GT 6/GT 7/Band 11/11 Pro saja).
+    // Model lain tidak pernah mengisi ini dan tetap jalur v1.0.5.
+    @Volatile private var gatedModel: GatedConnectionPolicy.GatedModel? = null
+    private val isGatedSession: Boolean get() = gatedModel != null
+    @Volatile private var gatedHealthGroupTailSeen = false
+    private val gatedAuthLimiter = GatedAuthCycleLimiter()
+
+    /** Kegagalan LinkParams/auth sesi gerbang (untuk fallback + batas siklus). */
+    private class GatedAuthFailureException(message: String, cause: Throwable? = null) :
+        IOException(message, cause)
+
     @Volatile var userWantConnected = false
         private set
     @Volatile private var ready = false
@@ -117,6 +128,11 @@ class HuaweiWatchClient(
 
     fun connect(device: BluetoothDevice, transportChoice: WatchTransport) {
         userWantConnected = true
+        // Klasifikasi gerbang per nama model; GT 5/Band 10/model lain
+        // menghasilkan null dan seluruh sesi tetap perilaku v1.0.5.
+        gatedModel = GatedConnectionPolicy.classify(device.name)
+        gatedAuthLimiter.reset()
+        gatedHealthGroupTailSeen = false
         reconnectJob?.cancel()
         connectJob?.cancel()
         connectJob = scope.launch {
@@ -133,6 +149,20 @@ class HuaweiWatchClient(
                 } catch (e: Exception) {
                     log("Koneksi gagal: ${e.message}")
                     onState(WatchConnState.ERROR, e.message ?: "Koneksi gagal")
+                    // Batas siklus auth hanya model gerbang: kegagalan
+                    // auth yang sama tidak diulang selamanya. Sesi
+                    // GT 5/Band 10 reconnect seperti sebelumnya.
+                    if (isGatedSession && e is GatedAuthFailureException &&
+                        gatedAuthLimiter.recordAuthFailure()
+                    ) {
+                        userWantConnected = false
+                        val msg = "Autentikasi model ini gagal berulang " +
+                            "(${gatedAuthLimiter.consecutiveAuthFailures}x) — reconnect dihentikan " +
+                            "agar tidak mengulang cara yang sama. " +
+                            GatedConnectionPolicy.UNPAIR_INSTRUCTION_ID
+                        log(msg)
+                        onState(WatchConnState.ERROR, msg)
+                    }
                 }
                 cleanupTransport()
                 if (!userWantConnected) break
@@ -174,6 +204,7 @@ class HuaweiWatchClient(
         pending.values.forEach { it.deferred.completeExceptionally(IOException("Koneksi ditutup")) }
         pending.clear()
         parser.reset()
+        parser.streamMode = false
         transport?.close()
         transport = null
     }
@@ -201,6 +232,10 @@ class HuaweiWatchClient(
     }.getOrDefault(false)
 
     private suspend fun connectOnce(dev: BluetoothDevice, choice: WatchTransport) {
+        if (isGatedSession) {
+            connectOnceGated(dev, choice)
+            return
+        }
         device = dev
         onState(WatchConnState.CONNECTING, "Menghubungkan ke ${dev.name ?: dev.address}…")
         val osGattConnected = isConnectedInOsGatt(dev.address)
@@ -267,6 +302,274 @@ class HuaweiWatchClient(
         log("Siap. Kamera remote: ${if (cameraSupported) "didukung" else "TIDAK didukung jam ini"}")
     }
 
+    // ---- Jalur model gerbang v1.0.6: GT 6/GT 7/Band 11/11 Pro ----
+    // Model di luar gerbang tidak pernah masuk fungsi-fungsi ini.
+
+    private suspend fun connectOnceGated(dev: BluetoothDevice, choice: WatchTransport) {
+        device = dev
+        gatedHealthGroupTailSeen = false
+        onState(WatchConnState.CONNECTING, "Menghubungkan ke ${dev.name ?: dev.address}…")
+        val osGattConnected = isConnectedInOsGatt(dev.address)
+        log("Connect gerbang ke ${dev.name ?: "?"} (${dev.address}), pilihan transport $choice")
+        log(
+            "Diagnostik HP/perangkat: ${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) • " +
+                "type=${deviceTypeLabel(dev.type)} bond=${bondStateLabel(dev.bondState)} osGattConnected=$osGattConnected " +
+                "modelGerbang=$gatedModel rute=RFCOMM-utama"
+        )
+        val hasSavedKey = prefs.hasSecretKey(dev.address)
+        val remembered = prefs.gatedTransport(dev.address)
+        var advertiser: BluetoothDevice? = null
+        var advertiserScanned = false
+        suspend fun scanAdvertiser(): BluetoothDevice? {
+            if (!advertiserScanned) {
+                advertiserScanned = true
+                advertiser = findGatedAdvertiser(dev)
+            }
+            return advertiser
+        }
+
+        val queue = mutableListOf<WatchTransport>()
+        when (choice) {
+            WatchTransport.CLASSIC -> queue.add(WatchTransport.CLASSIC)
+            WatchTransport.BLE -> {
+                val adv = if (hasSavedKey) scanAdvertiser() else null
+                if (!GatedConnectionPolicy.bleReconnectAllowed(hasSavedKey, adv != null)) {
+                    throw IOException(
+                        "BLE model ini hanya untuk reconnect kunci tersimpan dari iklan yang " +
+                            "terlihat; pairing pertama harus lewat Bluetooth Classic. " +
+                            GatedConnectionPolicy.UNPAIR_INSTRUCTION_ID
+                    )
+                }
+                queue.add(WatchTransport.BLE)
+            }
+            WatchTransport.AUTO -> {
+                if (remembered == WatchTransport.BLE && hasSavedKey) {
+                    val adv = scanAdvertiser()
+                    queue.addAll(
+                        GatedConnectionPolicy.transportOrder(remembered, hasSavedKey, adv != null)
+                    )
+                } else {
+                    // RFCOMM dulu; BLE ditambahkan sebagai fallback hanya
+                    // bila RFCOMM gagal dan iklan benar-benar terlihat.
+                    queue.add(WatchTransport.CLASSIC)
+                }
+            }
+        }
+
+        val tried = mutableSetOf<WatchTransport>()
+        var lastError: Exception? = null
+        var index = 0
+        while (index < queue.size) {
+            val kind = queue[index++]
+            if (!tried.add(kind)) continue
+            try {
+                usedTransport = kind
+                if (kind == WatchTransport.BLE) {
+                    val adv = advertiser ?: scanAdvertiser()
+                        ?: throw IOException(
+                            "Iklan BLE ${dev.name ?: dev.address} tidak terlihat — " +
+                                "tidak menghubungi alamat tersimpan yang diam. " +
+                                GatedConnectionPolicy.UNPAIR_INSTRUCTION_ID
+                        )
+                    openGatedBleTransport(adv)
+                } else {
+                    openTransport(dev, WatchTransport.CLASSIC, gated = true)
+                }
+                log("Transport gerbang aktif: ${transport?.name}")
+                try {
+                    authenticateGated(dev, kind)
+                } catch (e: Exception) {
+                    // Fallback transport juga saat auth gagal, bukan
+                    // hanya transport gagal dibuka.
+                    throw if (e is GatedAuthFailureException) e else GatedAuthFailureException(
+                        gatedAuthFailureMessage(kind, e), e
+                    )
+                }
+                // Sukses terautentikasi: ingat transport per alamat.
+                prefs.setGatedTransport(dev.address, kind)
+                gatedAuthLimiter.recordSuccess()
+                ready = true
+                prefs.lastAddress = dev.address
+                prefs.lastName = dev.name ?: ""
+                onState(
+                    WatchConnState.CONNECTED,
+                    if (cameraSupported) "Terhubung — Remote Shutter aktif"
+                    else "Terhubung — jam tidak mendukung Remote Shutter (0x01/0x29 tidak ada)"
+                )
+                log("Siap. Kamera remote: ${if (cameraSupported) "didukung" else "TIDAK didukung jam ini"}")
+                return
+            } catch (e: Exception) {
+                lastError = e
+                log("Transport gerbang $kind gagal: ${e.message}")
+                cleanupTransport()
+                // Tambahkan fallback transport lain bila belum dicoba
+                // dan diizinkan kebijakan gerbang.
+                if (choice == WatchTransport.AUTO) {
+                    val other = if (kind == WatchTransport.CLASSIC) {
+                        WatchTransport.BLE
+                    } else {
+                        WatchTransport.CLASSIC
+                    }
+                    if (other !in tried && other !in queue) {
+                        if (other == WatchTransport.BLE) {
+                            if (hasSavedKey) {
+                                val adv = scanAdvertiser()
+                                if (GatedConnectionPolicy.bleReconnectAllowed(
+                                        hasSavedKey, adv != null
+                                    )
+                                ) {
+                                    log("Fallback BLE reconnect (op=2) dari iklan terlihat")
+                                    queue.add(other)
+                                } else {
+                                    log(
+                                        "Iklan BLE tidak terlihat — tidak ada fallback GATT " +
+                                            "alamat tersimpan untuk model gerbang"
+                                    )
+                                }
+                            } else {
+                                log(
+                                    "Belum ada kunci tersimpan — pairing pertama model gerbang " +
+                                        "tidak lewat BLE"
+                                )
+                            }
+                        } else {
+                            log("Fallback Bluetooth Classic RFCOMM sesudah BLE gagal")
+                            queue.add(other)
+                        }
+                    }
+                }
+            }
+        }
+        throw lastError ?: IOException(
+            "Koneksi model gerbang gagal. " + GatedConnectionPolicy.UNPAIR_INSTRUCTION_ID
+        )
+    }
+
+    private fun gatedAuthFailureMessage(kind: WatchTransport, e: Exception): String {
+        if (gatedHealthGroupTailSeen && kind == WatchTransport.BLE) {
+            return "Pairing pertama lewat BLE tidak bisa diterima HP ini: balasan HiChain " +
+                "op=1 terpotong batas notifikasi Android 14+ (ekor JSON health_group_name " +
+                "tanpa kepala frame). Cara ini tidak diulang; pairing pertama model ini " +
+                "harus lewat Bluetooth Classic. " +
+                GatedConnectionPolicy.UNPAIR_INSTRUCTION_ID
+        }
+        return "Autentikasi gerbang lewat $kind gagal: ${e.message}. " +
+            GatedConnectionPolicy.UNPAIR_INSTRUCTION_ID
+    }
+
+    /** LinkParams -> DeviceStatus (Classic) -> autentikasi -> inisialisasi. */
+    private suspend fun authenticateGated(dev: BluetoothDevice, kind: WatchTransport) {
+        onState(WatchConnState.AUTHENTICATING, "Negosiasi LinkParams…")
+        val link = requestLinkParams()
+        onLinkParams(link)
+        log(link.toString())
+        if (kind == WatchTransport.BLE) {
+            val limit = GatedConnectionPolicy.blePayloadLimit(
+                link.mtu, transport?.negotiatedMtu ?: 23
+            )
+            (transport as? BleTransport)?.payloadLimitOverride = limit
+            session.maxSliceSize = (limit - 8).coerceAtLeast(20)
+            log("Payload write BLE gerbang dibatasi $limit byte (mtuLinkParams=${link.mtu})")
+        }
+        if (kind == WatchTransport.CLASSIC) {
+            val status = runCatching { requestDeviceStatus() }.getOrElse {
+                log("DeviceStatus gagal (${it.message}), lanjut autentikasi")
+                -1
+            }
+            log("DeviceStatus: $status")
+        }
+        authenticate(dev)
+        onState(WatchConnState.INITIALIZING, "Inisialisasi layanan jam…")
+        initialize(dev)
+    }
+
+    /**
+     * BLE gerbang: direct connect dipotong 8 detik maks dua kali,
+     * lalu satu autoConnect 20 detik. Selalu TRANSPORT_LE. Hanya
+     * tahap membuka transport yang diulang; kegagalan auth sesudah
+     * transport terbuka ditangani fallback transport di pemanggil.
+     */
+    private suspend fun openGatedBleTransport(advertiser: BluetoothDevice) {
+        val attempts = listOf(false to 8_000L, false to 8_000L, true to 20_000L)
+        var lastError: Exception? = null
+        for ((i, attempt) in attempts.withIndex()) {
+            val (autoConnect, timeoutMs) = attempt
+            try {
+                log(
+                    "Menghubungkan BLE GATT gerbang percobaan ${i + 1}" +
+                        "${if (autoConnect) " (autoConnect)" else ""}, TRANSPORT_LE…"
+                )
+                openTransport(
+                    advertiser, WatchTransport.BLE, gated = true,
+                    autoConnect = autoConnect, gatedConnectTimeoutMs = timeoutMs
+                )
+                return
+            } catch (e: Exception) {
+                lastError = e
+                log("BLE gerbang percobaan ${i + 1} gagal: ${e.message}")
+                cleanupTransport()
+            }
+        }
+        throw lastError ?: IOException(
+            "BLE gerbang tetap tidak tersambung sesudah 2x direct connect + 1x autoConnect. " +
+                GatedConnectionPolicy.UNPAIR_INSTRUCTION_ID
+        )
+    }
+
+    /** Satu scan tanpa filter 6 detik; cocok alamat atau nama dasar. */
+    private suspend fun findGatedAdvertiser(dev: BluetoothDevice): BluetoothDevice? {
+        val adapter = bluetoothAdapter(context) ?: return null
+        val scanner = adapter.bluetoothLeScanner ?: return null
+        val targetName = dev.name ?: ""
+        val found = CompletableDeferred<BluetoothDevice>()
+        var seenCount = 0
+        val cb = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                seenCount++
+                val name = result.scanRecord?.deviceName
+                    ?: runCatching { result.device.name }.getOrNull()
+                if (result.device.address.equals(dev.address, ignoreCase = true) ||
+                    GatedConnectionPolicy.advertisementMatches(name, targetName)
+                ) {
+                    if (!found.isCompleted) {
+                        log(
+                            "Iklan BLE gerbang ditemukan: ${name ?: result.device.address} " +
+                                "(${result.device.address}, rssi=${result.rssi})"
+                        )
+                        found.complete(result.device)
+                    }
+                }
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                if (!found.isCompleted) {
+                    log("Pindai iklan BLE gerbang gagal (kode=$errorCode)")
+                    found.completeExceptionally(IOException("scan failed $errorCode"))
+                }
+            }
+        }
+        return try {
+            scanner.startScan(
+                null,
+                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
+                cb
+            )
+            val matched = withTimeoutOrNull(6_000L) { found.await() }
+            runCatching { scanner.stopScan(cb) }
+            if (matched == null) {
+                log(
+                    "Iklan BLE gerbang tidak terlihat (tanpa-filter=$seenCount paket dalam 6 dtk)"
+                )
+            } else {
+                delay(250)
+            }
+            matched
+        } catch (_: Exception) {
+            runCatching { scanner.stopScan(cb) }
+            null
+        }
+    }
+
     private fun autoOrder(dev: BluetoothDevice): List<WatchTransport> {
         val name = (dev.name ?: "").lowercase()
         return when {
@@ -278,7 +581,13 @@ class HuaweiWatchClient(
         }
     }
 
-    private suspend fun openTransport(dev: BluetoothDevice, kind: WatchTransport) {
+    private suspend fun openTransport(
+        dev: BluetoothDevice,
+        kind: WatchTransport,
+        gated: Boolean = false,
+        autoConnect: Boolean = false,
+        gatedConnectTimeoutMs: Long? = null
+    ) {
         val adapter = bluetoothAdapter(context)
         val t: HuaweiTransport = when (kind) {
             WatchTransport.CLASSIC -> {
@@ -287,14 +596,41 @@ class HuaweiWatchClient(
                     log("Jam belum ter-bonding Android, memulai createBond()")
                     bondAndWait(dev)
                 }
-                RfcommTransport(dev) { runCatching { adapter?.cancelDiscovery() } }
+                RfcommTransport(dev, gated = gated) {
+                    runCatching { adapter?.cancelDiscovery() }
+                }
             }
-            else -> BleTransport(context, findBleAdvertiser(dev), onLog = log)
+            else -> if (gated) {
+                // dev di sini sudah perangkat iklan hasil scan gerbang.
+                BleTransport(
+                    context, dev, onLog = log, gated = true,
+                    autoConnect = autoConnect,
+                    gatedConnectTimeoutMs = gatedConnectTimeoutMs
+                )
+            } else {
+                BleTransport(context, findBleAdvertiser(dev), onLog = log)
+            }
         }
+        parser.streamMode = gated
         parser.onBadMagic = { actual, detail ->
             log("Packet error: Bad magic byte: 0x${actual.toString(16).uppercase()} (expected 0x5A) [$detail]")
         }
         t.onData = { chunk ->
+            if (gated) {
+                // Log per chunk sesi gerbang saja: ukuran + 2 byte awal,
+                // tanpa Account ID/kunci/identitas.
+                val head = chunk.take(2).toByteArray().toHex()
+                log("RX gerbang ${t.name}: ${chunk.size}B head=$head")
+                if (kind == WatchTransport.BLE &&
+                    GatedConnectionPolicy.isHealthGroupTail(chunk)
+                ) {
+                    gatedHealthGroupTailSeen = true
+                    log(
+                        "Ekor JSON health_group_name terdeteksi tanpa kepala frame — " +
+                            "balasan HiChain op=1 terpotong batas notifikasi Android 14+"
+                    )
+                }
+            }
             val packets = runCatching { parser.feed(chunk) }.getOrElse {
                 log("Paket masuk tidak valid: ${it.message}")
                 emptyList()
@@ -489,7 +825,15 @@ class HuaweiWatchClient(
     ) {
         val t = transport ?: throw IOException("Transport belum terhubung")
         val frames = HuaweiPackets.build(session, serviceId, commandId, tlv, encrypted, sliced)
-        for (frame in frames) t.write(frame)
+        for (frame in frames) {
+            t.write(frame)
+            if (isGatedSession) {
+                log(
+                    "TX gerbang ${t.name}: ${frame.size}B svc=0x${serviceId.toString(16)} " +
+                        "cmd=0x${commandId.toString(16)} status=ok"
+                )
+            }
+        }
     }
 
     /** Kirim request dan tunggu balasan service/command yang sama. */
@@ -729,6 +1073,21 @@ class HuaweiWatchClient(
 
     private suspend fun authenticateHiChain(dev: BluetoothDevice) {
         val stored = prefs.secretKey(dev.address)
+        if (isGatedSession && usedTransport == WatchTransport.BLE && stored == null) {
+            // Pertahanan berlapis: routing gerbang sudah mencegah ini,
+            // tetapi op=1 tidak pernah boleh lewat BLE untuk model
+            // gerbang (Android 14+ membuang notifikasi balasan >512B).
+            throw GatedAuthFailureException(
+                "Pairing pertama (HiChain op=1) model ini tidak lewat BLE" +
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        " di Android 14+ karena balasan jam terpotong batas notifikasi"
+                    } else {
+                        ""
+                    } +
+                    "; gunakan Bluetooth Classic. " +
+                    GatedConnectionPolicy.UNPAIR_INSTRUCTION_ID
+            )
+        }
         if (stored == null) {
             log("Pairing HiChain pertama: konfirmasi permintaan pairing di jam bila muncul")
             onState(WatchConnState.AUTHENTICATING, "Pairing pertama — konfirmasi di jam bila diminta")
@@ -744,6 +1103,13 @@ class HuaweiWatchClient(
             // (mis. groupErrorMsg / token / returnCodeMac tidak cocok),
             // bukan saat timeout/putus sementara.
             prefs.forgetSecretKey(dev.address)
+            if (isGatedSession) {
+                throw GatedAuthFailureException(
+                    "Kunci pairing lama ditolak jam/band dan sudah dihapus otomatis " +
+                        "(${e.message}). " + GatedConnectionPolicy.UNPAIR_INSTRUCTION_ID +
+                        " Pastikan Account ID (15–20 digit, mis. 17 atau 19 digit) sudah benar."
+                )
+            }
             throw IOException(
                 "Kunci pairing lama ditolak jam/band dan sudah dihapus otomatis " +
                     "(${e.message}). Langkah pemulihan (terutama Band 9 / Band 11): " +

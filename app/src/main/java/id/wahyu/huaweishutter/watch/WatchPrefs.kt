@@ -87,6 +87,22 @@ class WatchPrefs(context: Context) {
         }.getOrDefault(WatchTransport.AUTO)
         set(v) = sp.edit().putString("transport", v.name).apply()
 
+    /**
+     * Transport terakhir yang berhasil terautentikasi per alamat,
+     * hanya untuk model gerbang v1.0.6 (GT 6/GT 7/Band 11/11 Pro).
+     * Bukan rahasia; model lain tidak membaca/menulis ini.
+     */
+    fun gatedTransport(address: String): WatchTransport? =
+        runCatching {
+            sp.getString("gated_transport_$address", null)
+                ?.let { WatchTransport.valueOf(it) }
+        }.getOrNull()?.takeIf { it != WatchTransport.AUTO }
+
+    fun setGatedTransport(address: String, transport: WatchTransport) {
+        if (transport == WatchTransport.AUTO) return
+        sp.edit().putString("gated_transport_$address", transport.name).apply()
+    }
+
     /** ID acak 16 byte (hex uppercase 32 char), dibuat sekali, terenkripsi. */
     val androidId: String
         get() {

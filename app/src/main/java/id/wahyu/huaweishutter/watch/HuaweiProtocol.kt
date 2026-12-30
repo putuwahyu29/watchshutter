@@ -326,12 +326,42 @@ class HuaweiPacketParser(private val session: HuaweiSession) {
     private var buffer = ByteArray(0)
     private var slicePayload: ByteArray? = null
 
+    /**
+     * Mode stream v1.0.6, hanya diaktifkan untuk sesi model gerbang
+     * (GT 6/GT 7/Band 11/11 Pro). Default false = perilaku v1.0.5
+     * persis untuk model yang sudah kompatibel. Di mode stream:
+     * rakitan slice tidak dibuang saat chunk tanpa magic lewat,
+     * resync hanya menerima kandidat 0x5A yang panjangnya masuk
+     * akal dan CRC-nya cocok bila frame lengkap, dan urutan slice
+     * divalidasi.
+     */
+    var streamMode: Boolean = false
+    private var expectedSliceSeq: Int? = null
+
     /** Callback opsional bila byte non-0x5A dilewati saat resync (diagnostik teredaksi). */
     var onBadMagic: ((actual: Int, detail: String) -> Unit)? = null
 
     fun reset() {
         buffer = ByteArray(0)
         slicePayload = null
+        expectedSliceSeq = null
+    }
+
+    /** Indeks kandidat resync berikutnya, atau buffer.size bila tidak ada. */
+    private fun findResyncCandidate(from: Int): Int {
+        var i = from
+        while (i < buffer.size) {
+            if ((buffer[i].toInt() and 0xFF) != HuaweiPackets.MAGIC) { i++; continue }
+            if (buffer.size - i < 3) return i // belum cukup byte: tunggu chunk berikut
+            val len = buffer.u16be(i + 1)
+            if (len < 1 || len > MAX_FRAME_SIZE) { i++; continue }
+            val frameLen = len + 5
+            if (buffer.size - i < frameLen) return i // frame belum lengkap: tunggu
+            val expectedCrc = buffer.u16be(i + frameLen - 2)
+            if (crc16Huawei(buffer, i, frameLen - 2) == expectedCrc) return i
+            i++
+        }
+        return buffer.size
     }
 
     fun feed(chunk: ByteArray): List<HuaweiPacket> {
@@ -352,7 +382,12 @@ class HuaweiPacketParser(private val session: HuaweiSession) {
         if ((buffer[0].toInt() and 0xFF) != HuaweiPackets.MAGIC) {
             // Buang byte sampai magic berikutnya agar aliran bisa pulih.
             val actual = buffer[0].toInt() and 0xFF
-            val idx = buffer.indexOfFirst { (it.toInt() and 0xFF) == HuaweiPackets.MAGIC }
+            val foundIdx = if (streamMode) {
+                findResyncCandidate(0)
+            } else {
+                buffer.indexOfFirst { (it.toInt() and 0xFF) == HuaweiPackets.MAGIC }
+            }
+            val idx = if (foundIdx >= buffer.size) -1 else foundIdx
             val skipped = if (idx < 0) buffer.size else idx
             val previewEnd = minOf(skipped, 32)
             val preview = buffer.copyOfRange(0, previewEnd)
@@ -364,7 +399,12 @@ class HuaweiPacketParser(private val session: HuaweiSession) {
             val detail = "buf=${buffer.size}B skipped=${skipped}B sliceBuf=${slicePayload?.size ?: 0}B " +
                 "resync=${if (idx >= 0) "0x5A@$idx" else "none"} hex=$hex ascii=\"$ascii\""
             onBadMagic?.invoke(actual, detail)
-            slicePayload = null
+            // Mode stream: rakitan slice yang sedang berjalan tidak
+            // dibuang hanya karena chunk tanpa magic lewat di tengah.
+            if (!streamMode) {
+                slicePayload = null
+                expectedSliceSeq = null
+            }
             buffer = if (idx < 0) ByteArray(0) else buffer.copyOfRange(idx, buffer.size)
             if (buffer.isEmpty()) return null
         }
@@ -372,11 +412,32 @@ class HuaweiPacketParser(private val session: HuaweiSession) {
         val expectedSize = buffer.u16be(1)
         if (expectedSize < 1 || expectedSize > MAX_FRAME_SIZE) {
             buffer = buffer.copyOfRange(1, buffer.size)
-            slicePayload = null
+            if (!streamMode) {
+                slicePayload = null
+                expectedSliceSeq = null
+            }
             return SENTINEL
         }
         val frameSize = expectedSize + 5
         if (buffer.size < frameSize) return null
+
+        if (streamMode) {
+            // Kandidat 0x5A di kepala buffer bisa saja palsu (mis. ekor
+            // frame yang kepalanya dibuang Android). Bila CRC-nya tidak
+            // cocok, resync ke kandidat berikutnya yang CRC-nya valid
+            // alih-alih membuang seluruh aliran; rakitan slice yang
+            // sedang berjalan dipertahankan.
+            val headCrc = buffer.u16be(frameSize - 2)
+            if (crc16Huawei(buffer, 0, frameSize - 2) != headCrc) {
+                val idx = findResyncCandidate(1)
+                buffer = if (idx >= buffer.size) {
+                    ByteArray(0)
+                } else {
+                    buffer.copyOfRange(idx, buffer.size)
+                }
+                return SENTINEL
+            }
+        }
 
         val frame = buffer.copyOfRange(0, frameSize)
         buffer = buffer.copyOfRange(frameSize, buffer.size)
@@ -385,6 +446,7 @@ class HuaweiPacketParser(private val session: HuaweiSession) {
         val actualCrc = crc16Huawei(frame, 0, frameSize - 2)
         if (actualCrc != expectedCrc) {
             slicePayload = null
+            expectedSliceSeq = null
             throw IllegalArgumentException(
                 "CRC paket Huawei tidak cocok: $actualCrc != $expectedCrc"
             )
@@ -395,6 +457,28 @@ class HuaweiPacketParser(private val session: HuaweiSession) {
         if (sliceFlag in 1..3) {
             // header 5 byte (termasuk indeks slice), payload sampai sebelum CRC
             val part = frame.copyOfRange(5, frameSize - 2)
+            if (streamMode) {
+                val seq = frame[4].toInt() and 0xFF
+                when (sliceFlag) {
+                    1 -> {
+                        // Slice pertama selalu memulai rakitan baru.
+                        slicePayload = null
+                        expectedSliceSeq = (seq + 1) and 0xFF
+                    }
+                    else -> {
+                        val expectedSeq = expectedSliceSeq
+                        if (expectedSeq == null || seq != expectedSeq || slicePayload == null) {
+                            slicePayload = null
+                            expectedSliceSeq = null
+                            throw IllegalArgumentException(
+                                "Urutan slice tidak valid: flag=$sliceFlag seq=$seq " +
+                                    "expected=${expectedSeq ?: -1}"
+                            )
+                        }
+                        expectedSliceSeq = if (sliceFlag == 3) null else (seq + 1) and 0xFF
+                    }
+                }
+            }
             val merged = (slicePayload ?: ByteArray(0)) + part
             if (sliceFlag != 3) {
                 slicePayload = merged
