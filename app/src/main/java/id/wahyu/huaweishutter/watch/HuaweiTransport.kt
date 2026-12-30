@@ -12,14 +12,23 @@ import android.bluetooth.BluetoothSocket
 import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Transport byte mentah ke jam Huawei. Protokol paket di atasnya sama
@@ -152,22 +161,145 @@ class RfcommTransport(
 @SuppressLint("MissingPermission")
 class BleTransport(
     private val context: Context,
-    private val device: BluetoothDevice
+    private val device: BluetoothDevice,
+    private val onLog: ((String) -> Unit)? = null
 ) : HuaweiTransport {
     override val name = "BLE (FE86)"
     override var onData: ((ByteArray) -> Unit)? = null
     override var onDisconnected: ((String) -> Unit)? = null
 
+    private val transportScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val discoveryStarted = AtomicBoolean(false)
+    private val serviceRefreshTried = AtomicBoolean(false)
+
     private var gatt: BluetoothGatt? = null
     private var writeChar: BluetoothGattCharacteristic? = null
+    private var notifyChar: BluetoothGattCharacteristic? = null
     @Volatile private var closed = false
+    @Volatile private var channelReady = false
     @Volatile override var negotiatedMtu: Int = 23
         private set
+    private var connectStartedAtMs: Long = 0L
     private val writeMutex = Mutex()
 
     private var connectDeferred: CompletableDeferred<Unit>? = null
-    private var mtuDeferred: CompletableDeferred<Unit>? = null
     private var writeDeferred: CompletableDeferred<Unit>? = null
+    private var mtuFallbackJob: Job? = null
+    private var discoveryJob: Job? = null
+    private var discoveryTimeoutJob: Job? = null
+    private var cccdJob: Job? = null
+    private var cccdTimeoutJob: Job? = null
+
+    private fun cancelStageJobs() {
+        mtuFallbackJob?.cancel(); mtuFallbackJob = null
+        discoveryJob?.cancel(); discoveryJob = null
+        discoveryTimeoutJob?.cancel(); discoveryTimeoutJob = null
+        cccdJob?.cancel(); cccdJob = null
+        cccdTimeoutJob?.cancel(); cccdTimeoutJob = null
+    }
+
+    private fun refreshGattCache(g: BluetoothGatt): Boolean = runCatching {
+        g.javaClass.getMethod("refresh").invoke(g) as? Boolean ?: false
+    }.getOrDefault(false)
+
+    private fun startServiceDiscovery(g: BluetoothGatt, reason: String) {
+        if (g !== this@BleTransport.gatt || closed || channelReady) return
+        if (!discoveryStarted.compareAndSet(false, true)) {
+            onLog?.invoke("Pencarian layanan sudah berjalan — abaikan pemicu ganda ($reason)")
+            return
+        }
+        discoveryJob?.cancel()
+        discoveryJob = transportScope.launch {
+            delay(350L)
+            if (g !== this@BleTransport.gatt || closed || channelReady) return@launch
+            var started = runCatching { g.discoverServices() }.getOrElse {
+                onLog?.invoke("discoverServices exception ($reason): ${it.message}")
+                false
+            }
+            if (!started) {
+                onLog?.invoke("discoverServices() false ($reason) — coba lagi dalam 600 ms")
+                delay(600L)
+                if (g !== this@BleTransport.gatt || closed || channelReady) return@launch
+                started = runCatching { g.discoverServices() }.getOrDefault(false)
+            }
+            if (!started) {
+                connectDeferred?.completeExceptionally(
+                    IOException(
+                        "discoverServices gagal 2x ($reason). Paksa Berhenti Huawei Health, " +
+                            "matikan-nyalakan Bluetooth, lalu coba lagi. Tidak perlu Reset Kunci Pairing."
+                    )
+                )
+                return@launch
+            }
+            onLog?.invoke("Mencari layanan GATT FE86 ($reason)…")
+            discoveryTimeoutJob?.cancel()
+            discoveryTimeoutJob = transportScope.launch {
+                delay(12_000L)
+                if (g === this@BleTransport.gatt && !closed && !channelReady && writeChar == null) {
+                    connectDeferred?.completeExceptionally(
+                        IOException(
+                            "Timeout 12 dtk mencari layanan FE86 ($reason). Paksa Berhenti Huawei Health, " +
+                                "matikan-nyalakan Bluetooth, lalu coba lagi. Tidak perlu Reset Kunci Pairing."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun writeCccdDescriptor(
+        g: BluetoothGatt,
+        cccd: BluetoothGattDescriptor,
+        isRetry: Boolean = false
+    ) {
+        if (g !== this@BleTransport.gatt || closed || channelReady) return
+        val started = runCatching {
+            if (Build.VERSION.SDK_INT >= 33) {
+                g.writeDescriptor(
+                    cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                ) == BluetoothStatusCodes.SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                @Suppress("DEPRECATION")
+                g.writeDescriptor(cccd)
+            }
+        }.getOrElse {
+            onLog?.invoke("writeDescriptor(CCCD) exception: ${it.message}")
+            false
+        }
+        if (!started) {
+            if (!isRetry) {
+                onLog?.invoke("writeDescriptor(CCCD) false — coba lagi dalam 300 ms")
+                cccdJob?.cancel()
+                cccdJob = transportScope.launch {
+                    delay(300L)
+                    writeCccdDescriptor(g, cccd, isRetry = true)
+                }
+            } else {
+                connectDeferred?.completeExceptionally(
+                    IOException(
+                        "Gagal mengaktifkan notifikasi FE02 (writeDescriptor ditolak 2x). " +
+                            "Paksa Berhenti Huawei Health, matikan-nyalakan Bluetooth. Tidak perlu Reset Kunci Pairing."
+                    )
+                )
+            }
+            return
+        }
+        cccdTimeoutJob?.cancel()
+        cccdTimeoutJob = transportScope.launch {
+            delay(8_000L)
+            if (g === this@BleTransport.gatt && !closed && !channelReady) {
+                connectDeferred?.completeExceptionally(
+                    IOException(
+                        "Timeout 8 dtk mengaktifkan notifikasi FE02 (CCCD). " +
+                            "Pastikan Huawei Health di-Paksa Berhenti lalu coba lagi. Tidak perlu Reset Kunci Pairing."
+                    )
+                )
+            }
+        }
+    }
 
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
@@ -177,31 +309,43 @@ class BleTransport(
                 }
                 return
             }
+            val elapsed = if (connectStartedAtMs > 0L) System.currentTimeMillis() - connectStartedAtMs else -1L
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
-                    // Pola HuaFace: minta MTU 517 SEBELUM discoverServices.
-                    if (mtuDeferred == null || mtuDeferred?.isCompleted == true) {
-                        mtuDeferred = CompletableDeferred()
-                    }
-                    if (!g.requestMtu(517)) {
-                        mtuDeferred?.complete(Unit)
-                        if (!g.discoverServices()) {
-                            connectDeferred?.completeExceptionally(
-                                IOException("discoverServices gagal (status $status)")
-                            )
+                    cancelStageJobs()
+                    discoveryStarted.set(false)
+                    serviceRefreshTried.set(false)
+                    onLog?.invoke("GATT terhubung (status=$status, ${elapsed}ms), meminta MTU 517…")
+                    // Pola HuaFace: minta MTU 517 SEBELUM discoverServices;
+                    // fallback 8 dtk bila callback onMtuChanged tidak datang.
+                    val mtuOk = runCatching { g.requestMtu(517) }.getOrDefault(false)
+                    if (!mtuOk) {
+                        onLog?.invoke("requestMtu(517) ditolak — langsung discoverServices")
+                        startServiceDiscovery(g, "mtu-rejected")
+                    } else {
+                        mtuFallbackJob = transportScope.launch {
+                            delay(8_000L)
+                            if (g === this@BleTransport.gatt && !closed && !discoveryStarted.get()) {
+                                onLog?.invoke("Callback MTU tidak datang dalam 8 dtk — lanjut discoverServices")
+                                startServiceDiscovery(g, "mtu-timeout")
+                            }
                         }
                     }
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
+                    cancelStageJobs()
+                    channelReady = false
                     val friendly = when (status) {
-                        147 -> "Timeout koneksi BLE (147). Paksa Berhenti Huawei Health, " +
+                        147 -> "Timeout koneksi BLE (147, ${elapsed}ms). Tidak perlu Reset Kunci Pairing. " +
+                            "Putus koneksi sementara di Bluetooth HP (tanpa unpair), Paksa Berhenti Huawei Health, " +
                             "matikan-nyalakan Bluetooth, dekatkan jam & nyalakan layarnya."
-                        133 -> "Gagal terhubung BLE (133). Paksa Berhenti Huawei Health, " +
-                            "matikan-nyalakan Bluetooth, lalu coba lagi."
-                        8 -> "Koneksi BLE timeout (8). Dekatkan jam ke HP lalu coba lagi."
-                        19 -> "Jam menolak/memutus koneksi BLE (19). Pastikan Huawei " +
-                            "Health sudah di-Paksa Berhenti."
-                        else -> "BLE putus (status $status)"
+                        133 -> "Gagal terhubung BLE (133, ${elapsed}ms). Tidak perlu Reset Kunci Pairing. " +
+                            "Paksa Berhenti Huawei Health, matikan-nyalakan Bluetooth, lalu coba lagi."
+                        8 -> "Koneksi BLE timeout (8, ${elapsed}ms). Tidak perlu Reset Kunci Pairing. " +
+                            "Dekatkan jam ke HP lalu coba lagi."
+                        19 -> "Jam menolak/memutus koneksi BLE (19, ${elapsed}ms). Pastikan Huawei Health " +
+                            "sudah di-Paksa Berhenti dan tidak terhubung ke HP lain."
+                        else -> "BLE putus (status $status, ${elapsed}ms)"
                     }
                     val d = connectDeferred
                     if (d != null && !d.isCompleted) {
@@ -214,43 +358,68 @@ class BleTransport(
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
-            if (g !== this@BleTransport.gatt) return
+            if (g !== this@BleTransport.gatt || closed || channelReady) return
+            discoveryTimeoutJob?.cancel()
+            discoveryTimeoutJob = null
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                connectDeferred?.completeExceptionally(
+                    IOException(
+                        "Pencarian layanan GATT gagal (status $status). Tidak perlu Reset Kunci Pairing. " +
+                            "Paksa Berhenti Huawei Health, matikan-nyalakan Bluetooth."
+                    )
+                )
+                return
+            }
             val huaweiService = g.getService(HuaweiUuids.BLE_SERVICE)
             val service = huaweiService ?: g.getService(HuaweiUuids.HONOR_SERVICE)
-            val isHonor = service != null && huaweiService == null
-            val write = service?.getCharacteristic(
+            if (service == null) {
+                val svcList = runCatching {
+                    g.services.joinToString(",") { it.uuid.toString().take(8) }
+                }.getOrDefault("?")
+                if (serviceRefreshTried.compareAndSet(false, true)) {
+                    val refreshed = refreshGattCache(g)
+                    onLog?.invoke("FE86 tidak ada ([$svcList]). Refresh cache=$refreshed, coba ulang discoverServices")
+                    discoveryStarted.set(false)
+                    startServiceDiscovery(g, "missing-fe86-refresh")
+                    return
+                }
+                connectDeferred?.completeExceptionally(
+                    IOException(
+                        "Service FE86 tidak ditemukan setelah refresh (ada: [$svcList]). " +
+                            "Pastikan Huawei Health di-Paksa Berhenti. Tidak perlu Reset Kunci Pairing."
+                    )
+                )
+                return
+            }
+            val isHonor = huaweiService == null
+            val write = service.getCharacteristic(
                 if (isHonor) HuaweiUuids.HONOR_WRITE else HuaweiUuids.BLE_WRITE
             )
-            val read = service?.getCharacteristic(
+            val read = service.getCharacteristic(
                 if (isHonor) HuaweiUuids.HONOR_READ else HuaweiUuids.BLE_READ
             )
-            if (status != BluetoothGatt.GATT_SUCCESS || write == null || read == null) {
+            if (write == null || read == null) {
                 connectDeferred?.completeExceptionally(
-                    IOException("Service FE86 tidak ditemukan (status $status)")
+                    IOException("Karakteristik FE01/FE02 tidak lengkap (status $status)")
                 )
                 return
             }
             writeChar = write
-            g.setCharacteristicNotification(read, true)
+            notifyChar = read
+            val notifyOk = runCatching { g.setCharacteristicNotification(read, true) }.getOrDefault(false)
+            if (!notifyOk) {
+                onLog?.invoke("Peringatan: setCharacteristicNotification(FE02) mengembalikan false")
+            }
             val cccd = read.getDescriptor(HuaweiUuids.CCCD)
             if (cccd == null) {
-                finishConnect(g)
+                finishConnect()
                 return
             }
-            val started = if (Build.VERSION.SDK_INT >= 33) {
-                g.writeDescriptor(
-                    cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                ) == BluetoothStatusCodes.SUCCESS
-            } else {
-                @Suppress("DEPRECATION")
-                cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                @Suppress("DEPRECATION")
-                g.writeDescriptor(cccd)
-            }
-            if (!started) {
-                connectDeferred?.completeExceptionally(
-                    IOException("Gagal mengaktifkan notifikasi FE02")
-                )
+            cccdJob?.cancel()
+            cccdJob = transportScope.launch {
+                // Jeda 200 ms agar stack OEM (Honor/EMUI/MIUI) stabil sebelum tulis CCCD.
+                delay(200L)
+                writeCccdDescriptor(g, cccd)
             }
         }
 
@@ -259,36 +428,39 @@ class BleTransport(
             descriptor: BluetoothGattDescriptor,
             status: Int
         ) {
-            if (g !== this@BleTransport.gatt) return
-            if (status == BluetoothGatt.GATT_SUCCESS) {
-                finishConnect(g)
+            if (g !== this@BleTransport.gatt || closed) return
+            cccdTimeoutJob?.cancel()
+            cccdTimeoutJob = null
+            if (descriptor.uuid == HuaweiUuids.CCCD && status == BluetoothGatt.GATT_SUCCESS) {
+                finishConnect()
             } else {
+                val hint = when (status) {
+                    5, 15 -> " (izin/enkripsi GATT kurang)"
+                    133 -> " (stack Bluetooth sibuk/error 133)"
+                    else -> ""
+                }
                 connectDeferred?.completeExceptionally(
-                    IOException("Aktivasi notifikasi FE02 gagal (status $status)")
+                    IOException(
+                        "Aktivasi notifikasi FE02 gagal (status $status$hint). " +
+                            "Paksa Berhenti Huawei Health, matikan-nyalakan Bluetooth. Tidak perlu Reset Kunci Pairing."
+                    )
                 )
             }
         }
 
-        private fun finishConnect(g: BluetoothGatt) {
+        private fun finishConnect() {
+            channelReady = true
+            onLog?.invoke("Kanal BLE GATT siap (MTU=$negotiatedMtu)")
             connectDeferred?.complete(Unit)
         }
 
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
-            if (g !== this@BleTransport.gatt) return
-            if (status == BluetoothGatt.GATT_SUCCESS && mtu >= 23) {
-                negotiatedMtu = mtu
-            } else {
-                negotiatedMtu = 23
-            }
-            mtuDeferred?.complete(Unit)
-            // MTU sudah dinegosiasikan; baru discover service (pola HuaFace).
-            if (connectDeferred?.isCompleted == false && writeChar == null) {
-                if (!g.discoverServices()) {
-                    connectDeferred?.completeExceptionally(
-                        IOException("discoverServices gagal setelah MTU $mtu")
-                    )
-                }
-            }
+            if (g !== this@BleTransport.gatt || closed) return
+            mtuFallbackJob?.cancel()
+            mtuFallbackJob = null
+            negotiatedMtu = if (status == BluetoothGatt.GATT_SUCCESS && mtu >= 23) mtu else 23
+            onLog?.invoke("MTU dinegosiasikan: $mtu byte (status=$status, dipakai=$negotiatedMtu)")
+            startServiceDiscovery(g, "onMtuChanged")
         }
 
         override fun onCharacteristicWrite(
@@ -324,27 +496,24 @@ class BleTransport(
 
     override suspend fun connect() {
         val deferred = CompletableDeferred<Unit>()
-        val mtuWaiter = CompletableDeferred<Unit>()
         connectDeferred = deferred
-        mtuDeferred = mtuWaiter
+        connectStartedAtMs = System.currentTimeMillis()
+        discoveryStarted.set(false)
+        serviceRefreshTried.set(false)
+        channelReady = false
         gatt = device.connectGatt(
             context, false, callback,
-            BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK
-        ) ?: throw IOException("connectGatt mengembalikan null")
-        val connected = withTimeoutOrNull(30_000) {
-            // Tunggu MTU maksimal 10 detik (termasuk waktu connect GATT);
-            // bila callback onMtuChanged tidak datang, panggil discoverServices.
-            withTimeoutOrNull(10_000) { mtuWaiter.await() }
-            if (!deferred.isCompleted && writeChar == null) {
-                gatt?.let { g ->
-                    if (!g.discoverServices()) {
-                        deferred.completeExceptionally(IOException("discoverServices gagal"))
-                    }
-                }
-            }
+            BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, mainHandler
+        ) ?: throw IOException(
+            "connectGatt mengembalikan null. Pastikan Bluetooth aktif lalu coba lagi. Tidak perlu Reset Kunci Pairing."
+        )
+        val connected = withTimeoutOrNull(35_000) {
             deferred.await()
         }
-        connected ?: throw IOException("Timeout connect BLE / aktifkan notify FE02")
+        connected ?: throw IOException(
+            "Timeout connect BLE / aktifkan notify FE02 (35 dtk). " +
+                "Paksa Berhenti Huawei Health, matikan-nyalakan Bluetooth, lalu coba lagi. Tidak perlu Reset Kunci Pairing."
+        )
     }
 
     override suspend fun write(data: ByteArray) {
@@ -386,17 +555,24 @@ class BleTransport(
 
     override fun close() {
         closed = true
+        channelReady = false
+        cancelStageJobs()
+        transportScope.cancel()
         val err = IOException("Koneksi BLE ditutup")
         connectDeferred?.completeExceptionally(err)
-        mtuDeferred?.complete(Unit)
         writeDeferred?.completeExceptionally(err)
         connectDeferred = null
-        mtuDeferred = null
         writeDeferred = null
-        runCatching { gatt?.disconnect() }
-        runCatching { gatt?.close() }
+        val oldGatt = gatt
+        val oldNotify = notifyChar
         gatt = null
         writeChar = null
+        notifyChar = null
+        if (oldGatt != null && oldNotify != null) {
+            runCatching { oldGatt.setCharacteristicNotification(oldNotify, false) }
+        }
+        runCatching { oldGatt?.disconnect() }
+        runCatching { oldGatt?.close() }
     }
 }
 

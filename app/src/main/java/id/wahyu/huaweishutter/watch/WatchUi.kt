@@ -362,13 +362,18 @@ fun WatchCard(
             }
         }
         runCatching {
-            val filter = ScanFilter.Builder()
-                .setServiceUuid(ParcelUuid(HuaweiUuids.BLE_SERVICE))
-                .build()
+            val filters = listOf(
+                ScanFilter.Builder()
+                    .setServiceUuid(ParcelUuid(HuaweiUuids.BLE_SERVICE))
+                    .build(),
+                ScanFilter.Builder()
+                    .setServiceUuid(ParcelUuid(HuaweiUuids.HONOR_SERVICE))
+                    .build()
+            )
             val settings = ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
                 .build()
-            scanner?.startScan(listOf(filter), settings, scanCallback)
+            scanner?.startScan(filters, settings, scanCallback)
         }
         runCatching {
             val intentFilter = IntentFilter(BluetoothDevice.ACTION_FOUND)
@@ -575,12 +580,28 @@ fun WatchCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
-                        state == WatchConnState.ERROR && statusText.isNotBlank() -> Text(
-                            statusText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            textAlign = TextAlign.Center
-                        )
+                        state == WatchConnState.ERROR && statusText.isNotBlank() -> {
+                            val errorLogs by WatchConnection.protocolLog.collectAsState()
+                            val errorLinkParams by WatchConnection.linkParams.collectAsState()
+                            val shareTitle = stringResource(R.string.diagnostics_share)
+                            Text(
+                                statusText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                textAlign = TextAlign.Center
+                            )
+                            if (errorLogs.isNotEmpty()) {
+                                TextButton(
+                                    onClick = {
+                                        shareDiagnosticLog(
+                                            context, shareTitle, watchName, errorLinkParams, errorLogs
+                                        )
+                                    }
+                                ) {
+                                    Text(shareTitle)
+                                }
+                            }
+                        }
                         watchName.isNotBlank() -> Text(
                             watchName,
                             style = MaterialTheme.typography.bodyMedium,

@@ -2,6 +2,7 @@ package id.wahyu.huaweishutter.watch
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -52,10 +53,39 @@ import kotlinx.coroutines.withContext
  * Kartu diagnostik protokol (LinkParams + log protokol) di Pengaturan.
  * Membantu verifikasi koneksi jam asli (seperti Watch GT 5).
  */
+fun shareDiagnosticLog(
+    context: android.content.Context,
+    chooserTitle: String,
+    watchName: String,
+    linkParams: LinkParamsInfo?,
+    logs: List<String>
+) {
+    val payload = buildString {
+        appendLine("WatchShutter Diagnostic Log")
+        appendLine("App: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        appendLine("Phone: ${Build.MANUFACTURER} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        if (watchName.isNotBlank()) appendLine("Watch: $watchName")
+        linkParams?.let { appendLine(it.toString()) }
+        appendLine("---")
+        logs.forEach { appendLine(it) }
+    }
+    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, "WatchShutter BLE Diagnostic Log")
+        putExtra(Intent.EXTRA_TEXT, payload)
+    }
+    runCatching {
+        context.startActivity(Intent.createChooser(shareIntent, chooserTitle))
+    }
+}
+
 @Composable
 fun ProtocolDiagnosticsCard() {
+    val context = LocalContext.current
     val linkParams by WatchConnection.linkParams.collectAsState()
     val logs by WatchConnection.protocolLog.collectAsState()
+    val watchName by WatchConnection.deviceLabel.collectAsState()
+    val shareTitle = stringResource(R.string.diagnostics_share)
     var expanded by remember { mutableStateOf(false) }
 
     Card(
@@ -118,8 +148,20 @@ fun ProtocolDiagnosticsCard() {
                         )
                     }
                     if (logs.isNotEmpty()) {
-                        TextButton(onClick = { WatchConnection.clearLog() }) {
-                            Text(stringResource(R.string.diagnostics_clear))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    shareDiagnosticLog(context, shareTitle, watchName, linkParams, logs)
+                                }
+                            ) {
+                                Text(shareTitle)
+                            }
+                            TextButton(onClick = { WatchConnection.clearLog() }) {
+                                Text(stringResource(R.string.diagnostics_clear))
+                            }
                         }
                     }
                 }

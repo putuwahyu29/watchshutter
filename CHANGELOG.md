@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3 — GATT State Machine Hardening, 2-Phase Scan & Diagnostics UI
+- Fixed duplicate/triple `discoverServices()` race in `BleTransport` by routing `onMtuChanged` and an 8s MTU fallback through a single `AtomicBoolean`-guarded discovery method.
+- Added Android BLE reliability safeguards: 350ms settle delay before `discoverServices()`, 1× retry and 12s timeout, best-effort GATT cache `refresh()` when `FE86` is missing, `setCharacteristicNotification()` return check, 200ms delay before `writeDescriptor(CCCD)` with 1× retry and 8s timeout, `mainHandler` on `connectGatt`, 35s outer connect timeout so `status=147` reports clearly, and clearer recovery guidance noting no pairing-key reset is needed for `147`/`133`/`8`/`19`.
+- Upgraded `findBleAdvertiser()` to a 2-phase scan (2.5s filtered, then 3.5s unfiltered fallback) with RSSI/`fe86`/packet-count logging, added Honor service UUID to the device picker scan filter, and logged phone model/OS/API, `device.type`, `bondState`, and `osGattConnected`.
+- Increased protocol log retention to 150 lines and added **Share diagnostic log** buttons on both the connection error card and Protocol Diagnostics in Settings.
+
 ## 1.0.2 — Protocol Alignment, HiChain Filtering & Diagnostics
 - Fixed `SecurityNegotiation` parsing so multi-byte `RESULT_SUCCESS` (`100000`) in tag `0x7F` no longer overwrites single-byte `authType`.
 - Tightened HiChain reply filtering to match proof keys (`isoSalt`, `returnCodeMac`, `encAuthToken`, and completion markers) and only wipe saved keys on actual rejection (`groupErrorMsg` / proof mismatch), not transient timeouts.

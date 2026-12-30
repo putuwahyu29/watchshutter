@@ -136,6 +136,7 @@
     <string name="diagnostics_hide">Sembunyikan log &amp; LinkParams</string>
     <string name="diagnostics_empty">Belum ada log protokol. Hubungkan jam untuk melihat LinkParams dan detail koneksi.</string>
     <string name="diagnostics_clear">Bersihkan log</string>
+    <string name="diagnostics_share">Bagikan log diagnostik</string>
 
     <string name="update_title">Pembaruan aplikasi</string>
     <string name="update_current_version">Versi terpasang: v%1$s</string>

@@ -36,7 +36,7 @@ object WatchConnection {
 
     fun log(message: String) {
         val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-        protocolLog.value = (listOf("$time  $message") + protocolLog.value).take(60)
+        protocolLog.value = (listOf("$time  $message") + protocolLog.value).take(150)
     }
 
     fun clearLog() {

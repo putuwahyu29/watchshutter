@@ -2,6 +2,8 @@ package id.wahyu.huaweishutter.watch
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
@@ -178,10 +180,41 @@ class HuaweiWatchClient(
 
     // ------------------------------------------------------------- connect
 
+    private fun bondStateLabel(state: Int): String = when (state) {
+        BluetoothDevice.BOND_BONDED -> "BONDED"
+        BluetoothDevice.BOND_BONDING -> "BONDING"
+        BluetoothDevice.BOND_NONE -> "NONE"
+        else -> "$state"
+    }
+
+    private fun deviceTypeLabel(type: Int): String = when (type) {
+        BluetoothDevice.DEVICE_TYPE_CLASSIC -> "CLASSIC"
+        BluetoothDevice.DEVICE_TYPE_LE -> "LE"
+        BluetoothDevice.DEVICE_TYPE_DUAL -> "DUAL"
+        else -> "UNKNOWN"
+    }
+
+    private fun isConnectedInOsGatt(address: String): Boolean = runCatching {
+        val mgr = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return false
+        mgr.getConnectedDevices(BluetoothProfile.GATT)
+            .any { it.address.equals(address, ignoreCase = true) }
+    }.getOrDefault(false)
+
     private suspend fun connectOnce(dev: BluetoothDevice, choice: WatchTransport) {
         device = dev
         onState(WatchConnState.CONNECTING, "Menghubungkan ke ${dev.name ?: dev.address}…")
+        val osGattConnected = isConnectedInOsGatt(dev.address)
         log("Connect ke ${dev.name ?: "?"} (${dev.address}), pilihan transport $choice")
+        log(
+            "Diagnostik HP/perangkat: ${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) • " +
+                "type=${deviceTypeLabel(dev.type)} bond=${bondStateLabel(dev.bondState)} osGattConnected=$osGattConnected"
+        )
+        if (osGattConnected) {
+            log(
+                "Peringatan: ${dev.name ?: dev.address} masih terhubung di GATT sistem OS " +
+                    "(kemungkinan dipegang Huawei Health / aplikasi lain). Ini sering memicu status=147 atau callback MTU ganda."
+            )
+        }
 
         val order = when (choice) {
             WatchTransport.CLASSIC -> listOf(WatchTransport.CLASSIC)
@@ -256,7 +289,7 @@ class HuaweiWatchClient(
                 }
                 RfcommTransport(dev) { runCatching { adapter?.cancelDiscovery() } }
             }
-            else -> BleTransport(context, findBleAdvertiser(dev))
+            else -> BleTransport(context, findBleAdvertiser(dev), onLog = log)
         }
         parser.onBadMagic = { actual, detail ->
             log("Packet error: Bad magic byte: 0x${actual.toString(16).uppercase()} (expected 0x5A) [$detail]")
@@ -288,10 +321,10 @@ class HuaweiWatchClient(
     }
 
     /**
-     * Alamat iklan BLE jam bisa berbeda dari alamat Classic-nya (terbukti
-     * di HuaFace Studio). Sebelum connect GATT, pindai 4 detik mencari
-     * pengiklan service FE86/Honor dengan alamat sama atau awalan nama sama;
-     * bila tidak ketemu, pakai alamat tersimpan.
+     * Alamat iklan BLE jam bisa berbeda dari alamat Classic-nya.
+     * Sebelum connect GATT, pindai 2 tahap: filter (2,5 dtk) lalu
+     * tanpa filter (3,5 dtk) untuk menangani OEM yang membuang hasil filter
+     * atau iklan tanpa service UUID FE86.
      */
     private suspend fun findBleAdvertiser(dev: BluetoothDevice): BluetoothDevice {
         val adapter = bluetoothAdapter(context) ?: return dev
@@ -304,22 +337,58 @@ class HuaweiWatchClient(
             return a == b || a.startsWith(b.substringBefore("-")) ||
                 b.startsWith(a.substringBefore("-"))
         }
-        val found = CompletableDeferred<BluetoothDevice>()
-        val cb = object : ScanCallback() {
-            override fun onScanResult(callbackType: Int, result: ScanResult) {
-                val name = result.scanRecord?.deviceName
-                    ?: runCatching { result.device.name }.getOrNull()
-                if (result.device.address.equals(dev.address, ignoreCase = true) ||
-                    sameNamePrefix(name)
-                ) {
-                    if (!found.isCompleted) found.complete(result.device)
+
+        suspend fun runScanPass(
+            filters: List<ScanFilter>?,
+            timeoutMs: Long,
+            phaseLabel: String
+        ): Pair<BluetoothDevice?, Int> {
+            val found = CompletableDeferred<BluetoothDevice>()
+            var seenCount = 0
+            val cb = object : ScanCallback() {
+                override fun onScanResult(callbackType: Int, result: ScanResult) {
+                    seenCount++
+                    val rec = result.scanRecord
+                    val name = rec?.deviceName
+                        ?: runCatching { result.device.name }.getOrNull()
+                    if (result.device.address.equals(dev.address, ignoreCase = true) ||
+                        sameNamePrefix(name)
+                    ) {
+                        val hasSvc = rec?.serviceUuids.orEmpty().any {
+                            it.uuid == HuaweiUuids.BLE_SERVICE || it.uuid == HuaweiUuids.HONOR_SERVICE
+                        }
+                        if (!found.isCompleted) {
+                            log(
+                                "Iklan BLE ditemukan ($phaseLabel): ${name ?: result.device.address} " +
+                                    "(${result.device.address}, rssi=${result.rssi}, fe86=$hasSvc)"
+                            )
+                            found.complete(result.device)
+                        }
+                    }
+                }
+
+                override fun onScanFailed(errorCode: Int) {
+                    if (!found.isCompleted) {
+                        log("Pindai iklan BLE gagal ($phaseLabel, kode=$errorCode)")
+                        found.completeExceptionally(IOException("scan failed $errorCode"))
+                    }
                 }
             }
-
-            override fun onScanFailed(errorCode: Int) {
-                if (!found.isCompleted) found.complete(dev)
+            return try {
+                scanner.startScan(
+                    filters,
+                    ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
+                    cb
+                )
+                val matched = withTimeoutOrNull(timeoutMs) { found.await() }
+                runCatching { scanner.stopScan(cb) }
+                matched to seenCount
+            } catch (_: Exception) {
+                runCatching { scanner.stopScan(cb) }
+                null to seenCount
             }
         }
+
         val filters = buildList {
             add(ScanFilter.Builder().setServiceUuid(ParcelUuid(HuaweiUuids.BLE_SERVICE)).build())
             add(ScanFilter.Builder().setServiceUuid(ParcelUuid(HuaweiUuids.HONOR_SERVICE)).build())
@@ -328,28 +397,27 @@ class HuaweiWatchClient(
                 add(ScanFilter.Builder().setDeviceName(targetName).build())
             }
         }
-        return try {
-            scanner.startScan(
-                filters,
-                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
-                cb
-            )
-            val matched = withTimeoutOrNull(4_000) { found.await() }
-            runCatching { scanner.stopScan(cb) }
-            if (matched != null) {
-                if (!matched.address.equals(dev.address, ignoreCase = true)) {
-                    log("Alamat BLE berbeda dari Classic (${dev.address} → ${matched.address}), memakai alamat BLE")
-                }
-                delay(250)
-                matched
-            } else {
-                log("Iklan BLE tidak terlihat 4 detik, mencoba alamat tersimpan ${dev.address}")
-                dev
+        val (filteredMatch, filteredSeen) = runScanPass(filters, 2_500L, "filtered")
+        if (filteredMatch != null) {
+            if (!filteredMatch.address.equals(dev.address, ignoreCase = true)) {
+                log("Alamat BLE berbeda dari Classic (${dev.address} → ${filteredMatch.address}), memakai alamat BLE")
             }
-        } catch (e: Exception) {
-            runCatching { scanner.stopScan(cb) }
-            dev
+            delay(250)
+            return filteredMatch
         }
+        val (unfilteredMatch, unfilteredSeen) = runScanPass(null, 3_500L, "unfiltered")
+        if (unfilteredMatch != null) {
+            if (!unfilteredMatch.address.equals(dev.address, ignoreCase = true)) {
+                log("Alamat BLE berbeda dari Classic (${dev.address} → ${unfilteredMatch.address}), memakai alamat BLE")
+            }
+            delay(250)
+            return unfilteredMatch
+        }
+        log(
+            "Iklan BLE tidak terlihat (filter=$filteredSeen paket, tanpa-filter=$unfilteredSeen paket). " +
+                "Jika masih terhubung ke Huawei Health / HP lain, jam berhenti beriklan — mencoba alamat tersimpan ${dev.address}"
+        )
+        return dev
     }
 
     private suspend fun bondAndWait(dev: BluetoothDevice) {

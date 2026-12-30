@@ -136,6 +136,7 @@
     <string name="diagnostics_hide">Hide log &amp; LinkParams</string>
     <string name="diagnostics_empty">No protocol logs yet. Connect your watch to inspect LinkParams and connection details.</string>
     <string name="diagnostics_clear">Clear log</string>
+    <string name="diagnostics_share">Share diagnostic log</string>
 
     <string name="update_title">App updates</string>
     <string name="update_current_version">Installed version: v%1$s</string>
