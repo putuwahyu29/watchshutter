@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.4 — Automatic Huawei Login "Find Device" Guidance
+- Added clear **"Find Device"** guidance in the automatic Huawei sign-in dialog and cookie-not-found status message (Indonesian & English) so users know what to tap on the Huawei Mobile Cloud menu.
+
 ## 1.0.3 — GATT State Machine Hardening, 2-Phase Scan & Diagnostics UI
 - Fixed duplicate/triple `discoverServices()` race in `BleTransport` by routing `onMtuChanged` and an 8s MTU fallback through a single `AtomicBoolean`-guarded discovery method.
 - Added Android BLE reliability safeguards: 350ms settle delay before `discoverServices()`, 1× retry and 12s timeout, best-effort GATT cache `refresh()` when `FE86` is missing, `setCharacteristicNotification()` return check, 200ms delay before `writeDescriptor(CCCD)` with 1× retry and 8s timeout, `mainHandler` on `connectGatt`, 35s outer connect timeout so `status=147` reports clearly, and clearer recovery guidance noting no pairing-key reset is needed for `147`/`133`/`8`/`19`.

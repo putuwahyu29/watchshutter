@@ -110,12 +110,12 @@
     <string name="account_auto_button">Get automatically (Huawei sign-in)</string>
     <string name="account_auto_privacy">You sign in only on Huawei\'s page; the app never stores your password. Only the Account ID is taken.</string>
     <string name="account_auto_title">Huawei sign-in</string>
-    <string name="account_auto_waiting">Sign in with your Huawei account. The Account ID is taken automatically after sign-in succeeds.</string>
+    <string name="account_auto_waiting">If the Huawei Mobile Cloud menu appears, tap \"Find Device\" to open sign-in. Once signed in, the Account ID is taken automatically.</string>
     <string name="account_auto_found">Account ID found and saved.</string>
     <string name="account_auto_status_waiting">Waiting for sign-in to finish…</string>
     <string name="account_auto_status_detected">Sign-in detected, retrieving Account ID…</string>
     <string name="account_auto_get_id">I have signed in — Get ID</string>
-    <string name="account_auto_cookie_names">Account ID not found yet. Cookie names present: %1$s. Report this list of names if needed, or close the dialog and enter the Account ID manually.</string>
+    <string name="account_auto_cookie_names">Account ID not found yet. Tap \"Find Device\" if the menu appears and finish signing in. Cookie names present: %1$s. Report this list of names if needed, or close the dialog and enter the Account ID manually.</string>
     <string name="account_auto_cookie_none">none</string>
     <string name="account_show">Show</string>
     <string name="account_hide">Hide</string>

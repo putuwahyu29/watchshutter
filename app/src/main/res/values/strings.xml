@@ -110,12 +110,12 @@
     <string name="account_auto_button">Ambil otomatis (Login Huawei)</string>
     <string name="account_auto_privacy">Login hanya di halaman Huawei, kata sandi tidak disimpan aplikasi. Yang diambil hanya Account ID.</string>
     <string name="account_auto_title">Login Huawei</string>
-    <string name="account_auto_waiting">Login dengan akun Huawei kamu. Account ID diambil otomatis setelah login berhasil.</string>
+    <string name="account_auto_waiting">Jika menu Huawei Mobile Cloud muncul, ketuk \"Find Device\" untuk membuka login. Setelah masuk, Account ID diambil otomatis.</string>
     <string name="account_auto_found">Account ID ditemukan dan tersimpan.</string>
     <string name="account_auto_status_waiting">Menunggu login selesai…</string>
     <string name="account_auto_status_detected">Login terdeteksi, mengambil Account ID…</string>
     <string name="account_auto_get_id">Saya sudah login — Ambil ID</string>
-    <string name="account_auto_cookie_names">Account ID belum ditemukan. Nama cookie yang ada: %1$s. Laporkan daftar nama ini bila perlu, atau tutup dialog lalu isi Account ID manual.</string>
+    <string name="account_auto_cookie_names">Account ID belum ditemukan. Ketuk \"Find Device\" jika menu muncul dan selesaikan login. Nama cookie yang ada: %1$s. Laporkan daftar nama ini bila perlu, atau tutup dialog lalu isi Account ID manual.</string>
     <string name="account_auto_cookie_none">tidak ada</string>
     <string name="account_show">Tampilkan</string>
     <string name="account_hide">Sembunyikan</string>
