@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.7] - 2027-01-02
+
+### Security, Standards & Hygiene
+- Added `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `.github/dependabot.yml`, `.github/pull_request_template.md`, and issue templates.
+- Hardened Huawei login `WebView` settings (disallowed mixed content, file/universal URL access, multiple windows, JS auto-open windows; enabled Safe Browsing).
+- Bumped version to `1.0.7` (`versionCode` 8).
+
 ## 1.0.6 — Gated Connection Fix for GT 6/GT 7 and Band 11/11 Pro
 - Watch GT 6/GT 6 Pro, GT 7/GT 7 Pro, Band 11, and Band 11 Pro now use a gated connection path (same policy as HuaFace Studio v1.0.6): secure RFCOMM only (20s), first pairing never over BLE, BLE only for saved-key reconnect from a visible advertisement, transport fallback also on auth failure, remembered successful transport per address, and a cap on repeated auth-failure reconnect cycles.
 - For those models, guidance now says to unpair/unbind in Huawei Health first (the watch can only be bound to one app; do not accept data-erasure warnings). Other models keep the previous guidance.
