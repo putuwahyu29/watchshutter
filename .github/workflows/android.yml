@@ -108,7 +108,7 @@ jobs:
           ls -lh dist/
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: WatchShutter ${{ github.ref_name }}
           files: dist/*-universal-release.apk
