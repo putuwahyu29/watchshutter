@@ -8,3 +8,8 @@ local.properties
 *.keystore
 *.apk
 .env
+
+# Repository hygiene
+*.aab
+keystore.properties
+app/release/
